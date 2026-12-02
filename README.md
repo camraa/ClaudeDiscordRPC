@@ -11,7 +11,7 @@ Your Discord profile shows what Claude is doing: coding, thinking, waiting for y
 - **Lives in the system tray**: closing the window only hides it, so the presence keeps running. Quit from the tray menu.
 - **Starts with Windows** (on by default, starts minimized to the tray).
 - **Privacy**: hide the project name, list private projects, pause for 30 min / 2 h / indefinitely.
-- **French or English** status text.
+- **Every line editable** with variables, custom images and buttons, French or English defaults.
 - **Zero runtime dependencies**: Discord IPC client written from scratch. No telemetry.
 
 ## Install
@@ -24,10 +24,19 @@ Download `ClaudeDiscordRPC-Setup-x.y.z.exe` and run it. On first launch the app:
 
 Discord must allow activity sharing: *User Settings → Activity Privacy → Share your detected activities*.
 
-## Images
+## Customize the card
 
-The card uses image keys from your Discord application (Developer Portal → Rich Presence → Art Assets):
-`claude` (large), `working`, `thinking`, `idle`, `waiting` (small badge). You can rename them, or paste `https://` URLs, in the **Discord** tab.
+Everything Discord shows is editable in the **Carte Discord** tab, with a live preview:
+
+- **Lines 1 and 2** for each status (working, thinking, idle, waiting, compacting), written as templates with variables:
+  `{project}` `{action}` `{file}` `{tool}` `{model}` `{branch}` `{repo}` `{status}` `{edits}` `{editCount}` `{tools}` `{toolCount}` `{prompts}` `{sessions}`.
+  Split a line into parts with ` · `: a part whose variable is empty disappears.
+- **Hover text** of the large and small images.
+- **Images**: any `https://` image URL or an Art Asset key of your Discord app. Defaults are the icons in [`assets/`](assets).
+- **Activity type**: Playing, Listening, Watching or Competing, and what the member list shows.
+- **Buttons**: the project's GitHub button (with its own label) plus up to two custom buttons.
+
+The bold title of the card is the name of your Discord application: rename it in the Developer Portal (General Information → Name).
 
 ## How it works
 

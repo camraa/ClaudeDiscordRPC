@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https://cdn.discordapp.com data:; style-src 'self'; script-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https: data:; style-src 'self'; script-src 'self'">
 <title>Claude Discord RPC</title>
 <link rel="stylesheet" href="style.css">
 </head>
@@ -29,6 +29,7 @@
 
     <nav class="nav">
       <button class="nav-item active" data-page="presence"><span class="ico ico-orange">✦</span>Présence</button>
+      <button class="nav-item" data-page="card"><span class="ico ico-pink">✎</span>Carte Discord</button>
       <button class="nav-item" data-page="sessions"><span class="ico ico-blue">⌘</span>Sessions</button>
       <button class="nav-item" data-page="settings"><span class="ico ico-gray">⚙︎</span>Réglages</button>
       <button class="nav-item" data-page="discord"><span class="ico ico-indigo">◎</span>Discord</button>
@@ -61,14 +62,14 @@
           <div class="hero-left">
             <div class="eyebrow">Aperçu Discord</div>
             <div class="dcard">
-              <div class="dcard-head">En train de jouer</div>
+              <div class="dcard-head" id="pvHead">Joue à</div>
               <div class="dcard-body">
                 <div class="dart">
-                  <div class="dart-large"><img id="claudeArt" src="../../build/icon.png" alt=""></div>
-                  <div class="dart-small" id="smallBadge"></div>
+                  <div class="dart-large"><img id="pvLarge" src="../../build/icon.png" alt=""></div>
+                  <img class="dart-small" id="pvSmall" alt="">
                 </div>
                 <div class="dtext">
-                  <div class="dname">Claude Code</div>
+                  <div class="dname" data-appname>Claude Code</div>
                   <div class="ddetails" id="pvDetails">—</div>
                   <div class="dstate" id="pvState">—</div>
                   <div class="delapsed" id="pvElapsed"></div>
@@ -99,6 +100,88 @@
           <label class="row"><div class="row-text"><div>Afficher le fichier modifié</div></div><input type="checkbox" class="switch" data-cfg="showFile"></label>
           <label class="row"><div class="row-text"><div>Afficher le modèle</div></div><input type="checkbox" class="switch" data-cfg="showModel"></label>
         </div>
+      </section>
+
+      <!-- CARD EDITOR -->
+      <section class="page" id="page-card">
+        <div class="editor-top glass">
+          <div class="editor-preview">
+            <div class="eyebrow">Aperçu · <span id="edStatusName">Au travail</span></div>
+            <div class="dcard" id="edCard">
+              <div class="dcard-head" id="edHead">Joue à</div>
+              <div class="dcard-body">
+                <div class="dart">
+                  <div class="dart-large"><img id="edLarge" alt=""></div>
+                  <img class="dart-small" id="edSmall" alt="">
+                </div>
+                <div class="dtext">
+                  <div class="dname" data-appname>Claude Code</div>
+                  <div class="ddetails" id="edDetails">—</div>
+                  <div class="dstate" id="edState">—</div>
+                  <div class="delapsed" id="edElapsed">42:00 écoulées</div>
+                </div>
+              </div>
+              <div id="edButtons"></div>
+            </div>
+            <p class="hint tight" id="edSampleHint">Aperçu avec ta session en cours.</p>
+          </div>
+          <div class="editor-side">
+            <div class="eyebrow">Statut à modifier</div>
+            <div class="segmented wrap" id="edStatusSeg">
+              <button data-status="working" class="on">Au travail</button>
+              <button data-status="thinking">Réfléchit</button>
+              <button data-status="idle">Inactif</button>
+              <button data-status="waiting">En attente</button>
+              <button data-status="compacting">Compacte</button>
+            </div>
+            <div class="eyebrow mt">Variables · clique pour insérer</div>
+            <div class="chips" id="varChips"></div>
+          </div>
+        </div>
+
+        <div class="group-title">Texte de la carte · <span id="edStatusName2">Au travail</span></div>
+        <div class="group glass">
+          <div class="row col"><div class="row-text"><div>Ligne 1</div></div>
+            <div class="inline"><input class="field" data-tpl="details" spellcheck="false"><button class="btn icon" data-reset-tpl="details" title="Texte par défaut">↺</button></div></div>
+          <div class="row col"><div class="row-text"><div>Ligne 2</div></div>
+            <div class="inline"><input class="field" data-tpl="state" spellcheck="false"><button class="btn icon" data-reset-tpl="state" title="Texte par défaut">↺</button></div></div>
+        </div>
+        <p class="hint">Sépare les morceaux par « · » : un morceau dont la variable est vide disparaît tout seul.</p>
+
+        <div class="group-title">Texte au survol des images</div>
+        <div class="group glass">
+          <div class="row col"><div class="row-text"><div>Grande image</div></div>
+            <div class="inline"><input class="field" data-glob="largeText" spellcheck="false"><button class="btn icon" data-reset-glob="largeText" title="Texte par défaut">↺</button></div></div>
+          <div class="row col"><div class="row-text"><div>Petite image</div></div>
+            <div class="inline"><input class="field" data-glob="smallText" spellcheck="false"><button class="btn icon" data-reset-glob="smallText" title="Texte par défaut">↺</button></div></div>
+        </div>
+
+        <div class="group-title">Images</div>
+        <div class="group glass" id="imgRows"></div>
+        <p class="hint">URL https d'une image (png, jpg, gif) ou nom d'un Art Asset de ton app Discord. Vide = image par défaut.</p>
+
+        <div class="group-title">Affichage</div>
+        <div class="group glass">
+          <div class="row"><div class="row-text"><div>Type d'activité</div><small>Le texte au-dessus de la carte.</small></div>
+            <div class="segmented small" id="typeSeg"><button data-type="0">Joue à</button><button data-type="2">Écoute</button><button data-type="3">Regarde</button><button data-type="5">Participe à</button></div></div>
+          <div class="row"><div class="row-text"><div>Dans la liste des membres</div><small>Ce qui suit « Joue à » sous ton pseudo.</small></div>
+            <div class="segmented small" id="displaySeg"><button data-display="0">Nom de l'app</button><button data-display="2">Ligne 1</button><button data-display="1">Ligne 2</button></div></div>
+          <label class="row"><div class="row-text"><div>Chronomètre</div></div><input type="checkbox" class="switch" data-cfg="showElapsed"></label>
+        </div>
+
+        <div class="group-title">Boutons (2 maximum)</div>
+        <div class="group glass">
+          <label class="row"><div class="row-text"><div>Bouton GitHub du projet</div><small>Seulement si le projet a un dépôt GitHub.</small></div><input type="checkbox" class="switch" data-cfg="showGithubButton"></label>
+          <div class="row col"><div class="row-text"><div>Texte du bouton GitHub</div></div>
+            <div class="inline"><input class="field" data-glob="githubLabel" maxlength="32" spellcheck="false"><button class="btn icon" data-reset-glob="githubLabel" title="Texte par défaut">↺</button></div></div>
+          <div class="row col"><div class="row-text"><div>Bouton perso 1</div></div>
+            <div class="inline"><input class="field" data-btn="0" data-key="label" placeholder="Texte" maxlength="32"><input class="field" data-btn="0" data-key="url" placeholder="https://…"></div></div>
+          <div class="row col"><div class="row-text"><div>Bouton perso 2</div></div>
+            <div class="inline"><input class="field" data-btn="1" data-key="label" placeholder="Texte" maxlength="32"><input class="field" data-btn="1" data-key="url" placeholder="https://…"></div></div>
+        </div>
+        <p class="hint">Discord n'affiche pas tes propres boutons sur ton profil : seuls les autres les voient.</p>
+
+        <div class="center"><button class="btn danger" id="resetCard">Tout remettre par défaut</button></div>
       </section>
 
       <!-- SESSIONS -->
@@ -145,15 +228,11 @@
           <div class="row"><div class="row-text"><div>État</div></div><div class="badge" id="discordBadge">—</div></div>
         </div>
 
-        <div class="group-title">Images (Rich Presence → Art Assets)</div>
+        <div class="group-title">Nom affiché sur la carte</div>
         <div class="group glass">
-          <div class="row"><div class="row-text"><div>Grande image</div></div><input class="field small mono" data-img="large"></div>
-          <div class="row"><div class="row-text"><div>Au travail</div></div><input class="field small mono" data-img="working"></div>
-          <div class="row"><div class="row-text"><div>Réfléchit</div></div><input class="field small mono" data-img="thinking"></div>
-          <div class="row"><div class="row-text"><div>Inactif</div></div><input class="field small mono" data-img="idle"></div>
-          <div class="row"><div class="row-text"><div>En attente</div></div><input class="field small mono" data-img="waiting"></div>
+          <div class="row"><div class="row-text"><div>Nom de l'application Discord</div><small>C'est le titre en gras de la carte. Il se change dans le Developer Portal (General Information → Name).</small></div><div class="badge" data-appname>—</div></div>
+          <div class="row"><div class="row-text"><div>Renommer l'application</div></div><button class="btn" id="openPortal">Ouvrir le Developer Portal</button></div>
         </div>
-        <p class="hint">Importe des images avec ces noms dans le Developer Portal de ton application Discord, ou colle directement une URL https. <a href="#" id="openPortal">Ouvrir le Developer Portal</a></p>
       </section>
 
       <!-- CLAUDE CODE -->

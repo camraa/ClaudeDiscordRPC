@@ -2,7 +2,7 @@
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 let S = null;
-const TITLES = { presence: 'Présence', sessions: 'Sessions', settings: 'Réglages', discord: 'Discord', claude: 'Claude Code' };
+const TITLES = { card: 'Carte Discord', presence: 'Présence', sessions: 'Sessions', settings: 'Réglages', discord: 'Discord', claude: 'Claude Code' };
 const STATUS = {
   working: ['Au travail', 'Claude modifie ton code en ce moment.'],
   thinking: ['Réfléchit', 'Claude prépare sa réponse.'],
@@ -65,9 +65,6 @@ $('#saveClientId').addEventListener('click', () => {
   if (!/^\d{17,21}$/.test(v)) { toast('Application ID invalide'); return; }
   window.rpc.setConfig({ clientId: v }); toast('Reconnexion à Discord…');
 });
-$$('[data-img]').forEach(i => i.addEventListener('change', () => {
-  window.rpc.setConfig({ images: { [i.dataset.img]: i.value.trim() } }); toast('Image enregistrée');
-}));
 $('#openPortal').addEventListener('click', e => { e.preventDefault(); window.rpc.open('devportal'); });
 $('#installHooks').addEventListener('click', async () => { await window.rpc.installHooks(); toast('Hooks réinstallés'); });
 $('#uninstallHooks').addEventListener('click', async () => { await window.rpc.uninstallHooks(); toast('Hooks retirés'); });
@@ -103,7 +100,11 @@ function render(s) {
   $('#pvDetails').textContent = a ? a.details : 'Aucune session';
   $('#pvState').textContent = a ? a.state : 'Ouvre Claude Code pour commencer';
   $('#pvElapsed').dataset.start = a?.timestamps?.start || '';
-  $('#smallBadge').className = 'dart-small ' + st;
+  setImg($('#pvLarge'), a?.assets?.large_image || META?.images.large);
+  setImg($('#pvSmall'), a ? a.assets?.small_image : '');
+  $('#pvHead').textContent = TYPE_HEAD[c.activityType] || TYPE_HEAD[0];
+  $$('[data-appname]').forEach(e => { e.textContent = s.appName || 'Claude Code'; });
+  renderEditor(false);
   const btn = a?.buttons?.[0];
   $('#pvButton').hidden = !btn;
   if (btn) { $('#pvButton').textContent = btn.label; $('#pvButton').href = btn.url; $('#pvButton').target = '_blank'; }
@@ -127,7 +128,6 @@ function render(s) {
   $('#idleVal').textContent = c.idleTimeoutMinutes;
   if (document.activeElement !== $('#privateProjects')) $('#privateProjects').value = (c.privateProjects || []).join(', ');
   if (document.activeElement !== $('#clientId')) $('#clientId').value = c.clientId;
-  $$('[data-img]').forEach(i => { if (document.activeElement !== i) i.value = c.images[i.dataset.img] || ''; });
 
   // hooks
   const h = s.hooks;
@@ -159,3 +159,135 @@ setInterval(() => {
 
 window.rpc.onState(render);
 window.rpc.getState().then(render);
+
+// ------------------------------------------------ card editor
+let META = null;
+let edStatus = 'working';
+let lastField = null;
+let pendingPatch = {};
+let saveTimer = null;
+const TYPE_HEAD = { 0: 'Joue à', 2: 'Écoute', 3: 'Regarde', 5: 'Participe à' };
+const STATUS_NAMES = { working: 'Au travail', thinking: 'Réfléchit', idle: 'Inactif', waiting: 'En attente', compacting: 'Compacte' };
+const IMG_ROWS = [['large', 'Grande image', false], ['working', 'Au travail', true], ['thinking', 'Réfléchit', true],
+  ['idle', 'Inactif', true], ['waiting', 'En attente', true], ['compacting', 'Compacte', true]];
+
+// Shows an image when it is an https URL. Asset keys cannot be previewed here.
+function setImg(img, src) {
+  const isLarge = img.id === 'pvLarge' || img.id === 'edLarge';
+  if (src && /^https?:/i.test(src)) { if (img.getAttribute('src') !== src) img.src = src; img.hidden = false; }
+  else if (isLarge) { img.src = '../../build/icon.png'; img.hidden = false; }
+  else { img.removeAttribute('src'); img.hidden = true; }
+}
+function defaults() { return META.defaults[S?.config.lang] || META.defaults.fr; }
+function deepMergeLocal(a, b) {
+  const o = { ...a };
+  for (const [k, v] of Object.entries(b)) o[k] = v && typeof v === 'object' && !Array.isArray(v) && a[k] ? deepMergeLocal(a[k], v) : v;
+  return o;
+}
+function saveSoon(patch) {
+  clearTimeout(saveTimer);
+  pendingPatch = deepMergeLocal(pendingPatch, patch);
+  saveTimer = setTimeout(async () => {
+    const p = pendingPatch; pendingPatch = {};
+    await window.rpc.setConfig(p);
+    refreshPreview();
+  }, 350);
+}
+
+async function refreshPreview() {
+  if (!META) return;
+  const a = await window.rpc.preview(edStatus);
+  $('#edDetails').textContent = a.details;
+  $('#edState').textContent = a.state;
+  $('#edElapsed').hidden = !a.timestamps;
+  setImg($('#edLarge'), a.assets?.large_image);
+  setImg($('#edSmall'), a.assets?.small_image);
+  $('#edHead').textContent = TYPE_HEAD[a.type ?? 0] || TYPE_HEAD[0];
+  const wrap = $('#edButtons'); wrap.replaceChildren();
+  for (const b of a.buttons || []) { const e = el('a', 'dbutton', b.label); e.href = b.url; e.target = '_blank'; wrap.append(e); }
+  $('#edSampleHint').textContent = S?.current ? 'Aperçu avec ta session en cours.' : 'Aperçu avec un exemple (aucune session ouverte).';
+}
+
+function renderEditor(force) {
+  if (!META || !S) return;
+  const c = S.config, d = defaults();
+  const busy = i => document.activeElement === i && !force;
+  $$('[data-tpl]').forEach(i => { i.placeholder = d[edStatus][i.dataset.tpl]; if (!busy(i)) i.value = c.templates?.[edStatus]?.[i.dataset.tpl] || ''; });
+  $$('[data-glob]').forEach(i => { i.placeholder = d[i.dataset.glob]; if (!busy(i)) i.value = c[i.dataset.glob] || ''; });
+  $$('[data-btn]').forEach(i => { if (!busy(i)) i.value = c.buttons?.[i.dataset.btn]?.[i.dataset.key] || ''; });
+  $$('[data-imgkey]').forEach(i => {
+    const key = i.dataset.imgkey;
+    i.placeholder = 'Image par défaut';
+    if (!busy(i)) i.value = c.images?.[key] || '';
+    const v = c.images?.[key] || META.images[key];
+    const th = i.parentElement.querySelector('.thumb');
+    if (/^https?:/i.test(v)) { if (th.getAttribute('src') !== v) th.src = v; } else th.removeAttribute('src');
+  });
+  $$('#typeSeg button').forEach(b => b.classList.toggle('on', Number(b.dataset.type) === Number(c.activityType || 0)));
+  $$('#displaySeg button').forEach(b => b.classList.toggle('on', Number(b.dataset.display) === Number(c.statusDisplay || 0)));
+}
+
+function selectStatus(st) {
+  edStatus = st;
+  $$('#edStatusSeg button').forEach(b => b.classList.toggle('on', b.dataset.status === st));
+  $('#edStatusName').textContent = $('#edStatusName2').textContent = STATUS_NAMES[st];
+  renderEditor(true); refreshPreview();
+}
+
+async function initEditor() {
+  META = await window.rpc.meta();
+  const chips = $('#varChips');
+  for (const [k, desc] of META.variables) {
+    const b = el('button', 'chip', `{${k}}`); b.title = desc;
+    b.addEventListener('mousedown', e => e.preventDefault()); // keep the caret in the field
+    b.addEventListener('click', () => {
+      const f = lastField && document.body.contains(lastField) ? lastField : $('[data-tpl="details"]');
+      const s0 = f.selectionStart ?? f.value.length, s1 = f.selectionEnd ?? f.value.length;
+      const ins = `{${k}}`;
+      f.value = f.value.slice(0, s0) + ins + f.value.slice(s1);
+      f.focus(); f.setSelectionRange(s0 + ins.length, s0 + ins.length);
+      f.dispatchEvent(new Event('input'));
+    });
+    chips.append(b);
+  }
+  const rows = $('#imgRows');
+  for (const [key, label, round] of IMG_ROWS) {
+    const row = el('div', 'row img-row');
+    const txt = el('div', 'row-text'); txt.append(el('div', null, label));
+    const th = el('img', 'thumb' + (round ? ' round' : '')); th.alt = '';
+    const inp = el('input', 'field mono'); inp.dataset.imgkey = key; inp.spellcheck = false;
+    const reset = el('button', 'btn icon', '↺'); reset.title = 'Image par défaut';
+    reset.addEventListener('click', () => { inp.value = ''; saveSoon({ images: { [key]: '' } }); });
+    inp.addEventListener('input', () => saveSoon({ images: { [key]: inp.value.trim() } }));
+    row.append(txt, th, inp, reset);
+    rows.append(row);
+  }
+  $$('#edStatusSeg button').forEach(b => b.addEventListener('click', () => selectStatus(b.dataset.status)));
+  $$('[data-tpl], [data-glob], [data-btn]').forEach(i => i.addEventListener('focus', () => { lastField = i; }));
+  $$('[data-tpl]').forEach(i => i.addEventListener('input', () => saveSoon({ templates: { [edStatus]: { [i.dataset.tpl]: i.value } } })));
+  $$('[data-glob]').forEach(i => i.addEventListener('input', () => saveSoon({ [i.dataset.glob]: i.value })));
+  $$('[data-reset-tpl]').forEach(b => b.addEventListener('click', () => {
+    const i = $(`[data-tpl="${b.dataset.resetTpl}"]`); i.value = ''; i.dispatchEvent(new Event('input'));
+  }));
+  $$('[data-reset-glob]').forEach(b => b.addEventListener('click', () => {
+    const i = $(`[data-glob="${b.dataset.resetGlob}"]`); i.value = ''; i.dispatchEvent(new Event('input'));
+  }));
+  $$('[data-btn]').forEach(i => i.addEventListener('input', () => {
+    const buttons = [0, 1].map(n => ({
+      label: $(`[data-btn="${n}"][data-key="label"]`).value.trim(),
+      url: $(`[data-btn="${n}"][data-key="url"]`).value.trim(),
+    })).filter(b => b.label || b.url);
+    saveSoon({ buttons });
+  }));
+  $$('#typeSeg button').forEach(b => b.addEventListener('click', () => saveSoon({ activityType: Number(b.dataset.type) })));
+  $$('#displaySeg button').forEach(b => b.addEventListener('click', () => saveSoon({ statusDisplay: Number(b.dataset.display) })));
+  $('#resetCard').addEventListener('click', async () => {
+    await window.rpc.setConfig({ templates: {}, largeText: '', smallText: '', githubLabel: '', buttons: [], images: {}, activityType: 0, statusDisplay: 0 });
+    toast('Carte remise par défaut');
+    setTimeout(() => { renderEditor(true); refreshPreview(); }, 250);
+  });
+  renderEditor(true);
+  refreshPreview();
+  setInterval(refreshPreview, 4000);
+}
+initEditor();

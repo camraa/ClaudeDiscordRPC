@@ -234,3 +234,24 @@ body.blurred .light { background: var(--control); }
 .toast { position: fixed; left: 50%; bottom: 22px; transform: translate(-50%, 20px); opacity: 0; pointer-events: none;
   padding: 8px 16px; border-radius: 999px; background: rgba(30,30,32,.86); color: #fff; font-size: 12.5px; transition: .25s; backdrop-filter: blur(20px); }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+/* ---------------- card editor */
+.ico-pink { background: linear-gradient(180deg, #ff8ac2, #e0408f); }
+.dart-small { object-fit: cover; }
+img.dart-small[hidden] { display: none; }
+#edButtons .dbutton { margin-top: 8px; }
+.editor-top { display: grid; grid-template-columns: minmax(300px, 1fr) 1fr; gap: 22px; padding: 20px; border-radius: 20px; margin-bottom: 22px; }
+.editor-side { display: flex; flex-direction: column; }
+.segmented.wrap { flex-wrap: wrap; }
+.mt { margin-top: 16px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { padding: 3px 9px; border-radius: 999px; background: var(--glass-strong); box-shadow: 0 0 0 .5px var(--sep); font: 11.5px/1.4 "SF Mono", ui-monospace, Consolas, monospace; color: var(--text); }
+.chip:hover { background: var(--blue); color: #fff; }
+.hint.tight { margin: 8px 2px 0; }
+.btn.icon { padding: 5px 10px; font-size: 14px; }
+.center { text-align: center; margin: 4px 0 10px; }
+.thumb { width: 36px; height: 36px; border-radius: 8px; object-fit: cover; background: var(--control); flex: none; }
+.thumb.round { border-radius: 50%; }
+.img-row { display: flex; align-items: center; gap: 12px; }
+.img-row .row-text { width: 110px; flex: none; }
+.img-row .field { flex: 1; }

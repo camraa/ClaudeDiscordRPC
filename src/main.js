@@ -13,7 +13,7 @@ if (process.argv.includes('--hook')) {
   process.exit(0);
 }
 
-const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, shell, nativeTheme } = require('electron');
+const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, shell, nativeTheme, net } = require('electron');
 
 const startHiddenArg = process.argv.includes('--hidden');
 if (!app.requestSingleInstanceLock()) { app.quit(); return; }
@@ -72,7 +72,7 @@ function tick() {
   const sessions = core.listSessions(cfg);
   const paused = Date.now() < pausedUntil;
   const current = sessions[0] || null;
-  const activity = current ? core.buildActivity(current, cfg) : null;
+  const activity = current ? core.buildActivity(current, cfg, { sessions: sessions.length }) : null;
   rpc.setActivity(paused ? null : activity);
 
   lastSnapshot = {
@@ -85,6 +85,7 @@ function tick() {
     hooks: core.hooksStatus(hookCommand()),
     autostart: autostartEnabled(),
     theme: nativeTheme.shouldUseDarkColors ? 'dark' : 'light',
+    appName,
   };
   send('state', lastSnapshot);
   updateTray();
@@ -121,6 +122,13 @@ function quit() { quitting = true; app.quit(); }
 
 // ---------------------------------------------------------------- IPC
 ipcMain.handle('get-state', () => lastSnapshot);
+ipcMain.handle('meta', () => ({
+  statuses: core.STATUSES, variables: core.VARIABLES, defaults: core.DEFAULT_TEMPLATES, images: core.DEFAULT_IMAGES,
+}));
+ipcMain.handle('preview', (_e, status) => {
+  const sessions = core.listSessions(cfg);
+  return core.previewActivity(cfg, status, sessions[0] || null, { sessions: Math.max(1, sessions.length) });
+});
 ipcMain.handle('set-config', (_e, patch) => {
   const prevId = cfg.clientId;
   cfg = core.saveConfig(patch);
@@ -135,7 +143,7 @@ ipcMain.handle('set-autostart', (_e, on) => { setAutostart(on); tick(); });
 ipcMain.handle('open', (_e, what) => {
   if (what === 'config') shell.openPath(core.CONFIG_FILE);
   else if (what === 'log') shell.openPath(core.LOG_FILE);
-  else if (what === 'devportal') shell.openExternal(`https://discord.com/developers/applications/${cfg.clientId}/rich-presence/assets`);
+  else if (what === 'devportal') shell.openExternal(`https://discord.com/developers/applications/${cfg.clientId}/information`);
   else if (what === 'repo') shell.openExternal('https://github.com/camraa/ClaudeDiscordRPC');
 });
 ipcMain.on('win', (_e, action) => {
@@ -146,10 +154,21 @@ ipcMain.on('win', (_e, action) => {
   else if (action === 'quit') quit();
 });
 
+// Name of the Discord application: it is the bold title of the card.
+let appName = null;
+async function fetchAppName(id) {
+  try {
+    const res = await net.fetch(`https://discord.com/api/v10/applications/${id}/rpc`);
+    if (res.ok) { appName = (await res.json()).name || null; tick(); }
+  } catch (e) { core.log('app name', e.message); }
+}
+
 function startRpc() {
   rpc = new core.DiscordIPC(cfg.clientId);
   rpc.on('change', tick);
   rpc.connect();
+  appName = null;
+  fetchAppName(cfg.clientId);
 }
 
 // ---------------------------------------------------------------- app lifecycle

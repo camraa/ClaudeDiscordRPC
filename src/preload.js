@@ -3,6 +3,8 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('rpc', {
   getState: () => ipcRenderer.invoke('get-state'),
+  meta: () => ipcRenderer.invoke('meta'),
+  preview: status => ipcRenderer.invoke('preview', status),
   onState: cb => ipcRenderer.on('state', (_e, s) => cb(s)),
   onWin: cb => ipcRenderer.on('win', (_e, s) => cb(s)),
   setConfig: patch => ipcRenderer.invoke('set-config', patch),

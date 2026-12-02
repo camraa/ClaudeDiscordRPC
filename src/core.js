@@ -32,7 +32,13 @@ const DEFAULT_CONFIG = {
   showElapsed: true,
   idleTimeoutMinutes: 45,
   startHidden: true,
-  images: { large: 'claude', working: 'working', thinking: 'thinking', idle: 'idle', waiting: 'waiting' },
+  activityType: 0,        // 0 Joue à, 2 Écoute, 3 Regarde, 5 Participe à
+  statusDisplay: 0,       // texte dans la liste des membres : 0 nom de l'app, 1 ligne 2, 2 ligne 1
+  templates: {},          // { working: { details, state }, ... } — vide = texte par défaut
+  largeText: '', smallText: '', githubLabel: '',
+  buttons: [],            // [{ label, url }] boutons perso (2 max avec GitHub)
+  images: {},             // { large, working, thinking, idle, waiting, compacting } : URL https ou clé d'asset
+  configVersion: 2,
 };
 
 // ------------------------------------------------------------------ utils
@@ -61,12 +67,21 @@ function deepMerge(base, over) {
   return out;
 }
 function loadConfig() {
-  const user = readJson(CONFIG_FILE, null);
-  if (!user) writeJsonAtomic(CONFIG_FILE, DEFAULT_CONFIG);
-  return deepMerge(DEFAULT_CONFIG, user || {});
+  let user = readJson(CONFIG_FILE, null);
+  if (!user) { user = { clientId: DEFAULT_CLIENT_ID, configVersion: 2 }; writeJsonAtomic(CONFIG_FILE, user); }
+  if (!user.configVersion || user.configVersion < 2) {
+    // 1.0.x stored asset keys that do not exist in the Discord app: switch to the hosted images.
+    const old = { large: 'claude', working: 'working', thinking: 'thinking', idle: 'idle', waiting: 'waiting' };
+    const imgs = { ...(user.images || {}) };
+    for (const [k, v] of Object.entries(old)) if (imgs[k] === v) delete imgs[k];
+    user = { ...user, images: imgs, configVersion: 2 };
+    writeJsonAtomic(CONFIG_FILE, user);
+  }
+  return deepMerge(DEFAULT_CONFIG, user);
 }
 function saveConfig(patch) {
-  writeJsonAtomic(CONFIG_FILE, deepMerge(loadConfig(), patch));
+  const user = readJson(CONFIG_FILE, {}) || {};
+  writeJsonAtomic(CONFIG_FILE, deepMerge(user, patch));
   return loadConfig();
 }
 function clamp(s, max = 128) {
@@ -228,30 +243,67 @@ function prettyModel(id) {
 }
 
 // ------------------------------------------------------------------ presence text
+// Every line shown on Discord is a template the user can edit. Variables are written {name}.
+// Segments are separated by " · "; a segment whose variable is empty is dropped, so
+// "Réfléchit… · {model}" becomes "Réfléchit…" when the model is hidden.
+const STATUSES = ['working', 'thinking', 'idle', 'waiting', 'compacting'];
+const ASSET_BASE = 'https://raw.githubusercontent.com/camraa/ClaudeDiscordRPC/main/assets/';
+const DEFAULT_IMAGES = {
+  large: ASSET_BASE + 'claude.png',
+  working: ASSET_BASE + 'working.png',
+  thinking: ASSET_BASE + 'thinking.png',
+  idle: ASSET_BASE + 'idle.png',
+  waiting: ASSET_BASE + 'waiting.png',
+  compacting: ASSET_BASE + 'compacting.png',
+};
+
 const T = {
   fr: {
-    working: p => `Code sur ${p}`, thinking: p => `Réfléchit sur ${p}`, idle: p => `En pause sur ${p}`,
-    waiting: p => `Attend une réponse · ${p}`, compacting: p => `Compacte le contexte · ${p}`,
     secret: 'un projet secret', aFile: 'un fichier', edit: f => `Modifie ${f}`, write: f => `Écrit ${f}`, read: f => `Lit ${f}`,
     bash: 'Lance une commande', search: 'Fouille le code', web: 'Navigue sur le web', agent: 'Délègue à un agent',
-    todo: 'Organise ses tâches', tool: t => `Utilise ${t}`, thinkingState: 'Réfléchit…', idleState: 'Prêt pour la suite',
-    waitingState: 'Demande une autorisation', tools: n => `${n} outil${n > 1 ? 's' : ''} utilisé${n > 1 ? 's' : ''}`,
-    edits: n => `${n} modification${n > 1 ? 's' : ''}`, github: 'Voir sur GitHub',
+    todo: 'Organise ses tâches', tool: t => `Utilise ${t}`,
+    tools: n => n ? `${n} outil${n > 1 ? 's' : ''} utilisé${n > 1 ? 's' : ''}` : '',
+    edits: n => n ? `${n} modification${n > 1 ? 's' : ''}` : '',
     s: { working: 'Au travail', thinking: 'Réfléchit', idle: 'Inactif', waiting: 'En attente', compacting: 'Compacte' },
   },
   en: {
-    working: p => `Coding on ${p}`, thinking: p => `Thinking about ${p}`, idle: p => `Idling in ${p}`,
-    waiting: p => `Waiting for input · ${p}`, compacting: p => `Compacting context · ${p}`,
     secret: 'a secret project', aFile: 'a file', edit: f => `Editing ${f}`, write: f => `Writing ${f}`, read: f => `Reading ${f}`,
     bash: 'Running a command', search: 'Searching the code', web: 'Browsing the web', agent: 'Delegating to an agent',
-    todo: 'Planning tasks', tool: t => `Using ${t}`, thinkingState: 'Thinking…', idleState: 'Ready for more',
-    waitingState: 'Asking for permission', tools: n => `${n} tool${n > 1 ? 's' : ''} used`,
-    edits: n => `${n} edit${n > 1 ? 's' : ''}`, github: 'View on GitHub',
+    todo: 'Planning tasks', tool: t => `Using ${t}`,
+    tools: n => n ? `${n} tool${n > 1 ? 's' : ''} used` : '',
+    edits: n => n ? `${n} edit${n > 1 ? 's' : ''}` : '',
     s: { working: 'Working', thinking: 'Thinking', idle: 'Idle', waiting: 'Waiting', compacting: 'Compacting' },
   },
 };
 
+const DEFAULT_TEMPLATES = {
+  fr: {
+    working: { details: 'Code sur {project}', state: '{action}' },
+    thinking: { details: 'Réfléchit sur {project}', state: 'Réfléchit… · {model}' },
+    idle: { details: 'En pause sur {project}', state: '{model} · {edits}' },
+    waiting: { details: 'Attend une réponse · {project}', state: 'Demande une autorisation' },
+    compacting: { details: 'Compacte le contexte · {project}', state: '{model}' },
+    largeText: 'Claude Code · {model}', smallText: '{status}', githubLabel: 'Voir sur GitHub',
+  },
+  en: {
+    working: { details: 'Coding on {project}', state: '{action}' },
+    thinking: { details: 'Thinking about {project}', state: 'Thinking… · {model}' },
+    idle: { details: 'Idling in {project}', state: '{model} · {edits}' },
+    waiting: { details: 'Waiting for input · {project}', state: 'Asking for permission' },
+    compacting: { details: 'Compacting context · {project}', state: '{model}' },
+    largeText: 'Claude Code · {model}', smallText: '{status}', githubLabel: 'View on GitHub',
+  },
+};
+
+const VARIABLES = [
+  ['project', 'Nom du projet'], ['action', 'Ce que fait Claude (Modifie main.js…)'], ['file', 'Fichier en cours'],
+  ['tool', 'Outil utilisé (Edit, Bash…)'], ['model', 'Modèle (Opus 5.5)'], ['branch', 'Branche git'], ['repo', 'Dépôt GitHub (owner/repo)'],
+  ['status', 'Statut (Au travail…)'], ['edits', '« 3 modifications »'], ['editCount', 'Nombre de modifications'],
+  ['tools', '« 9 outils utilisés »'], ['toolCount', "Nombre d'outils"], ['prompts', 'Nombre de demandes'], ['sessions', 'Sessions ouvertes'],
+];
+
 function projectName(st) {
+  if (st.sample) return 'mon-projet';
   const g = gitInfo(st.cwd);
   return path.basename(g.root || st.cwd || '') || 'Claude Code';
 }
@@ -260,9 +312,8 @@ function isHidden(st, cfg) {
   const name = projectName(st).toLowerCase();
   return (cfg.privateProjects || []).some(p => String(p).trim().toLowerCase() === name);
 }
-function toolLabel(t, st, cfg) {
-  const f = cfg.showFile && st.file && !isHidden(st, cfg) ? st.file : t.aFile;
-  const tool = st.tool || '';
+function toolLabel(t, tool, file) {
+  const f = file || t.aFile;
   if (/^(Edit|MultiEdit|NotebookEdit)$/.test(tool)) return t.edit(f);
   if (tool === 'Write') return t.write(f);
   if (tool === 'Read') return t.read(f);
@@ -271,43 +322,103 @@ function toolLabel(t, st, cfg) {
   if (/^(WebFetch|WebSearch)$/.test(tool) || /browser|chrome/i.test(tool)) return t.web;
   if (/^(Task|Agent)$/.test(tool)) return t.agent;
   if (/todo|update_plan/i.test(tool)) return t.todo;
-  return t.tool(tool.startsWith('mcp__') ? tool.split('__').pop() : (tool || 'tools'));
+  return t.tool(shortTool(tool) || 'tools');
 }
+function shortTool(tool) { return tool && tool.startsWith('mcp__') ? tool.split('__').pop() : (tool || ''); }
 
-function buildActivity(st, cfg) {
+function buildVars(st, cfg, ctx = {}) {
   const t = T[cfg.lang] || T.fr;
   const hidden = isHidden(st, cfg);
-  const proj = hidden ? t.secret : projectName(st);
   const status = st.status || 'idle';
-  const model = cfg.showModel ? prettyModel(modelFromTranscript(st.transcript)) : null;
   const g = hidden ? {} : gitInfo(st.cwd);
+  const file = cfg.showFile && !hidden ? (st.file || '') : '';
+  const model = cfg.showModel ? (st.model || prettyModel(modelFromTranscript(st.transcript)) || '') : '';
+  return {
+    project: hidden ? t.secret : projectName(st),
+    action: status === 'working' ? toolLabel(t, st.tool || '', file) : t.s[status] || '',
+    file, tool: status === 'working' ? shortTool(st.tool) : '',
+    model, branch: g.branch || '', repo: g.github ? g.github.replace('https://github.com/', '') : '',
+    status: t.s[status] || status,
+    edits: t.edits(st.editCount || 0), editCount: String(st.editCount || 0),
+    tools: t.tools(st.toolCount || 0), toolCount: String(st.toolCount || 0),
+    prompts: String(st.prompts || 0), sessions: String(ctx.sessions || 1),
+  };
+}
+function renderTemplate(tpl, vars) {
+  return String(tpl || '').split(' · ').map(seg => {
+    let empty = false;
+    const out = seg.replace(/\{(\w+)\}/g, (m, k) => {
+      if (!(k in vars)) return m;
+      const v = vars[k];
+      if (v === '' || v == null) { empty = true; return ''; }
+      return String(v);
+    });
+    return empty ? '' : out.trim();
+  }).filter(Boolean).join(' · ');
+}
+function templatesFor(cfg) {
+  const d = DEFAULT_TEMPLATES[cfg.lang] || DEFAULT_TEMPLATES.fr;
+  const c = cfg.templates || {};
+  const out = {};
+  for (const s of STATUSES) out[s] = { details: c[s]?.details || d[s].details, state: c[s]?.state || d[s].state };
+  out.largeText = cfg.largeText || d.largeText;
+  out.smallText = cfg.smallText || d.smallText;
+  out.githubLabel = cfg.githubLabel || d.githubLabel;
+  return out;
+}
+function validUrl(u) { return /^https?:\/\/\S+$/i.test(u || ''); }
 
-  let state;
-  if (status === 'working') state = toolLabel(t, st, cfg);
-  else if (status === 'thinking') state = model ? `${t.thinkingState} · ${model}` : t.thinkingState;
-  else if (status === 'waiting') state = t.waitingState;
-  else {
-    const bits = [];
-    if (model) bits.push(model);
-    if (st.editCount) bits.push(t.edits(st.editCount));
-    else if (st.toolCount) bits.push(t.tools(st.toolCount));
-    state = bits.join(' · ') || t.idleState;
-  }
+function buildActivity(st, cfg, ctx = {}) {
+  const status = STATUSES.includes(st.status) ? st.status : 'idle';
+  const vars = buildVars({ ...st, status }, cfg, ctx);
+  const tpl = templatesFor(cfg);
+  const details = renderTemplate(tpl[status].details, vars) || vars.status;
+  const state = renderTemplate(tpl[status].state, vars) || vars.status;
+  const img = { ...DEFAULT_IMAGES, ...(cfg.images || {}) };
 
   const activity = {
-    details: clamp((t[status] || t.idle)(proj)),
+    details: clamp(details),
     state: clamp(state),
-    assets: {
-      large_image: cfg.images.large || undefined,
-      large_text: clamp(model ? `Claude Code · ${model}` : 'Claude Code'),
-      small_image: cfg.images[status] || cfg.images.idle || undefined,
-      small_text: clamp(t.s[status] || status),
-    },
+    assets: {},
     instance: false,
   };
+  if ([0, 2, 3, 5].includes(Number(cfg.activityType))) activity.type = Number(cfg.activityType);
+  if ([0, 1, 2].includes(Number(cfg.statusDisplay))) activity.status_display_type = Number(cfg.statusDisplay);
+  if (img.large) {
+    activity.assets.large_image = img.large;
+    const lt = renderTemplate(tpl.largeText, vars); if (lt) activity.assets.large_text = clamp(lt);
+  }
+  if (img[status]) {
+    activity.assets.small_image = img[status];
+    const sm = renderTemplate(tpl.smallText, vars); if (sm) activity.assets.small_text = clamp(sm);
+  }
+  if (!Object.keys(activity.assets).length) delete activity.assets;
   if (cfg.showElapsed) activity.timestamps = { start: st.startedAt };
-  if (cfg.showGithubButton && g.github) activity.buttons = [{ label: t.github, url: g.github }];
+
+  const buttons = [];
+  const g = isHidden(st, cfg) ? {} : gitInfo(st.cwd);
+  if (cfg.showGithubButton && g.github) buttons.push({ label: clamp(renderTemplate(tpl.githubLabel, vars) || 'GitHub', 32), url: g.github });
+  for (const b of cfg.buttons || []) {
+    const label = renderTemplate(b.label, vars), url = renderTemplate(b.url, vars);
+    if (label && validUrl(url)) buttons.push({ label: clamp(label, 32), url });
+  }
+  if (buttons.length) activity.buttons = buttons.slice(0, 2);
   return activity;
+}
+
+// Sample session used to preview a status when no real session matches.
+function sampleSession(status) {
+  return {
+    id: 'preview', status, cwd: '', tool: status === 'working' ? 'Edit' : null, file: 'index.ts',
+    startedAt: Date.now() - 42 * 60e3, updatedAt: Date.now(), editCount: 3, toolCount: 12, prompts: 4,
+    model: 'Opus 5.5', sample: true,
+  };
+}
+function previewActivity(cfg, status, current, ctx) {
+  const base = current ? { ...current, status } : sampleSession(status);
+  if (current && status === 'working' && !base.tool) { base.tool = 'Edit'; base.file = base.file || 'index.ts'; }
+  const a = buildActivity(base, cfg, ctx);
+  return a;
 }
 
 // ------------------------------------------------------------------ transcript detection
@@ -501,5 +612,6 @@ class DiscordIPC extends EventEmitter {
 module.exports = {
   CONFIG_FILE, LOG_FILE, CLAUDE_SETTINGS, DEFAULT_CONFIG,
   log, loadConfig, saveConfig, installHooks, uninstallHooks, hooksStatus, runHook,
-  listSessions, buildActivity, DiscordIPC,
+  listSessions, buildActivity, previewActivity, templatesFor, DiscordIPC,
+  STATUSES, VARIABLES, DEFAULT_TEMPLATES, DEFAULT_IMAGES,
 };
