@@ -115,6 +115,7 @@ function render(s) {
   if (!d.ready) { title = 'Discord introuvable'; sub = "Ouvre l'application Discord sur ce PC (pas la version web)."; pulse.className = 'pulse err'; }
   else if (s.paused) { title = 'En pause'; sub = 'Ta présence est masquée sur Discord.'; pulse.className = 'pulse warn'; }
   else if (!a) { title = 'En attente'; sub = 'Lance Claude Code pour afficher ta présence.'; pulse.className = 'pulse'; }
+  else if (s.pinned) { title = 'Statut fixe'; sub = `Discord affiche toujours « ${STATUS[s.pinned][0]} ». Change-le dans Carte Discord.`; pulse.className = 'pulse live'; }
   else { [title, sub] = STATUS[st] || STATUS.idle; pulse.className = 'pulse live'; }
   $('#bigTitle').textContent = title; $('#bigSub').textContent = sub;
   $('#stSessions').textContent = s.sessions.length;
@@ -190,6 +191,7 @@ function saveSoon(patch) {
   saveTimer = setTimeout(async () => {
     const p = pendingPatch; pendingPatch = {};
     await window.rpc.setConfig(p);
+    toast('Enregistré');
     refreshPreview();
   }, 350);
 }
@@ -297,12 +299,20 @@ const STATUS_LABEL = { working: 'Au travail', thinking: 'Réfléchit', idle: 'In
 function renderLive() {
   const live = $('#liveStatus'), btn = $('#testDiscord');
   if (!S) return;
+  const pin = $('#pinDiscord');
+  pin.textContent = S.pinned === edStatus ? 'Suivre Claude en direct' : 'Garder sur Discord';
+  pin.classList.toggle('primary', S.pinned === edStatus);
+  if (S.pinned && !S.test) {
+    btn.textContent = 'Tester 20 s'; btn.disabled = false;
+    live.textContent = `Statut fixe sur Discord : « ${STATUS_LABEL[S.pinned]} »`;
+    return;
+  }
   if (S.test) {
     const left = Math.max(0, Math.ceil((S.test.until - Date.now()) / 1000));
     btn.textContent = `Test en cours · ${left} s`; btn.disabled = true;
     live.textContent = `Discord affiche « ${STATUS_LABEL[S.test.status]} »`;
   } else {
-    btn.textContent = 'Tester sur Discord'; btn.disabled = false;
+    btn.textContent = 'Tester 20 s'; btn.disabled = false;
     const cur = S.current?.status;
     live.textContent = !S.discord.ready ? 'Discord introuvable'
       : cur ? `Sur Discord maintenant : « ${STATUS_LABEL[cur] || cur} »` : 'Aucune session sur Discord';
@@ -311,6 +321,15 @@ function renderLive() {
 $('#testDiscord').addEventListener('click', async () => {
   await window.rpc.testStatus(edStatus);
   toast(`« ${STATUS_LABEL[edStatus]} » affiché sur Discord pendant 20 s`);
+});
+$('#pinDiscord').addEventListener('click', async () => {
+  if (S?.pinned === edStatus) {
+    await window.rpc.setConfig({ pinnedStatus: null });
+    toast('Discord suit de nouveau Claude en direct');
+  } else {
+    await window.rpc.setConfig({ pinnedStatus: edStatus });
+    toast(`« ${STATUS_LABEL[edStatus]} » reste sur Discord`);
+  }
 });
 window.rpc.onState(renderLive);
 setInterval(renderLive, 1000);

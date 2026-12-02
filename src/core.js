@@ -38,6 +38,7 @@ const DEFAULT_CONFIG = {
   largeText: '', smallText: '', githubLabel: '',
   buttons: [],            // [{ label, url }] boutons perso (2 max avec GitHub)
   images: {},             // { large, working, thinking, idle, waiting, compacting } : URL https ou clé d'asset
+  pinnedStatus: null,     // statut affiché en permanence sur Discord (null = suit Claude en direct)
   configVersion: 2,
 };
 

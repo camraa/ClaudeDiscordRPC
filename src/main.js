@@ -67,17 +67,23 @@ function send(ch, data) { if (win && !win.isDestroyed()) win.webContents.send(ch
 
 // ---------------------------------------------------------------- presence loop
 let lastSnapshot = null;
-let testUntil = 0, testStatus = 'working';
+let testUntil = 0, testStatus = 'working', lastSession = null;
+const STATUS_FR = { working: 'Au travail', thinking: 'Réfléchit', idle: 'Inactif', waiting: 'En attente', compacting: 'Compacte' };
 function tick() {
   cfg = core.loadConfig();
   const sessions = core.listSessions(cfg);
   const paused = Date.now() < pausedUntil;
   const current = sessions[0] || null;
   const ctx = { sessions: Math.max(1, sessions.length) };
+  if (current) lastSession = current;
   const testing = Date.now() < testUntil;
-  const activity = testing
-    ? core.previewActivity(cfg, testStatus, current, ctx) // "Tester sur Discord" from the card editor
-    : current ? core.buildActivity(current, cfg, ctx) : null;
+  // A pinned status stays on Discord whatever Claude is doing, even with no session open
+  // (it then uses the last session seen).
+  const pinned = core.STATUSES.includes(cfg.pinnedStatus) ? cfg.pinnedStatus : null;
+  let activity;
+  if (testing) activity = core.previewActivity(cfg, testStatus, current || lastSession, ctx); // "Tester sur Discord"
+  else if (pinned) activity = core.previewActivity(cfg, pinned, current || lastSession, ctx);
+  else activity = current ? core.buildActivity(current, cfg, ctx) : null;
   rpc.setActivity(paused && !testing ? null : activity);
 
   lastSnapshot = {
@@ -92,6 +98,7 @@ function tick() {
     theme: nativeTheme.shouldUseDarkColors ? 'dark' : 'light',
     appName,
     test: testing ? { status: testStatus, until: testUntil } : null,
+    pinned,
   };
   send('state', lastSnapshot);
   updateTray();
@@ -102,6 +109,7 @@ function trayStatus() {
   if (lastSnapshot.paused) return 'En pause';
   if (!lastSnapshot.discord.ready) return 'Discord introuvable';
   if (!lastSnapshot.activity) return 'Aucune session Claude Code';
+  if (lastSnapshot.pinned) return `Statut fixe : ${STATUS_FR[lastSnapshot.pinned]}`;
   return `${lastSnapshot.activity.details}`;
 }
 function updateTray() {
@@ -117,6 +125,9 @@ function updateTray() {
     paused
       ? { label: 'Reprendre', click: () => { pausedUntil = 0; tick(); } }
       : { label: 'Pause 30 minutes', click: () => { pausedUntil = Date.now() + 30 * 60e3; tick(); } },
+    ...(lastSnapshot && lastSnapshot.pinned
+      ? [{ label: 'Suivre Claude en direct (retirer le statut fixe)', click: () => { core.saveConfig({ pinnedStatus: null }); tick(); } }]
+      : []),
     { label: 'Masquer le nom du projet', type: 'checkbox', checked: !!cfg.hideProject, click: m => { core.saveConfig({ hideProject: m.checked }); tick(); } },
     { label: 'Lancer au démarrage', type: 'checkbox', checked: autostartEnabled(), click: m => { setAutostart(m.checked); tick(); } },
     { type: 'separator' },

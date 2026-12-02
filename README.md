@@ -35,6 +35,7 @@ Everything Discord shows is editable in the **Carte Discord** tab, with a live p
 - **Images**: any `https://` image URL or an Art Asset key of your Discord app. Defaults are the icons in [`assets/`](assets).
 - **Activity type**: Playing, Listening, Watching or Competing, and what the member list shows.
 - **Buttons**: the project's GitHub button (with its own label) plus up to two custom buttons.
+- **Keep on Discord**: pin one status so Discord always shows it, whatever Claude is doing. "Suivre Claude en direct" goes back to live status. "Tester 20 s" shows a status briefly without pinning it.
 
 The bold title of the card is the name of your Discord application: rename it in the Developer Portal (General Information → Name).
 
