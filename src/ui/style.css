@@ -166,6 +166,7 @@ body.blurred .light { background: var(--control); }
 .delapsed { color: #b5bac1; font-variant-numeric: tabular-nums; }
 .dbutton { display: block; margin-top: 12px; text-align: center; background: #4e5058; color: #fff; border-radius: 6px; padding: 7px; font-size: 13px; font-weight: 500; }
 .dbutton:hover { background: #6d6f78; }
+.dbutton[hidden], [hidden] { display: none !important; }
 .dcard.off { opacity: .55; }
 
 .hero-right { display: flex; flex-direction: column; gap: 14px; justify-content: center; }

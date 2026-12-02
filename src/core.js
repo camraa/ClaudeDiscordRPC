@@ -130,7 +130,8 @@ function runHook(raw, argEvent) {
   const id = String(input.session_id || 'unknown').replace(/[^\w.-]/g, '_');
   const ev = input.hook_event_name || argEvent || '';
   const file = path.join(STATE_DIR, `${id}.json`);
-  if (ev === 'SessionEnd') { try { fs.unlinkSync(file); } catch {} return; }
+  // Keep a tombstone so transcript detection does not bring a closed session back.
+  if (ev === 'SessionEnd') { writeJsonAtomic(file, { id, ended: true, updatedAt: Date.now() }); return; }
 
   const now = Date.now();
   const st = readJson(file, null) || { id, startedAt: now, toolCount: 0, editCount: 0, prompts: 0 };
@@ -309,16 +310,117 @@ function buildActivity(st, cfg) {
   return activity;
 }
 
+// ------------------------------------------------------------------ transcript detection
+// Finds Claude Code sessions on its own, by reading the transcripts Claude Code writes to
+// ~/.claude/projects/<project>/<session>.jsonl. Works for sessions opened before the app
+// started and between hook events.
+const PROJECTS_DIR = path.join(os.homedir(), '.claude', 'projects');
+const transcriptCache = new Map();
+
+function readSlice(file, start, size) {
+  const buf = Buffer.alloc(size);
+  const fd = fs.openSync(file, 'r');
+  try { fs.readSync(fd, buf, 0, size, start); } finally { fs.closeSync(fd); }
+  return buf.toString('utf8');
+}
+function parseLines(text) {
+  const out = [];
+  for (const line of text.split('\n')) {
+    if (!line.startsWith('{')) continue;
+    try { out.push(JSON.parse(line)); } catch {}
+  }
+  return out;
+}
+function sessionFromTranscript(file, stat) {
+  const c = transcriptCache.get(file);
+  if (c && c.mtime === stat.mtimeMs) return c.st;
+  const id = path.basename(file, '.jsonl');
+  const head = parseLines(readSlice(file, 0, Math.min(stat.size, 16 * 1024)));
+  const tailSize = Math.min(stat.size, 128 * 1024);
+  const tail = parseLines(readSlice(file, stat.size - tailSize, tailSize)).filter(e => !e.isSidechain);
+  const first = head.find(e => e.timestamp);
+  const st = {
+    id, transcript: file, startedAt: first ? Date.parse(first.timestamp) : stat.birthtimeMs,
+    updatedAt: stat.mtimeMs, status: 'idle', tool: null, file: null, toolCount: 0, editCount: 0, prompts: 0, auto: true,
+  };
+  for (const e of [...head, ...tail]) if (e.cwd) { st.cwd = e.cwd; }
+  // Stats from the visible tail.
+  for (const e of tail) {
+    const content = e.message && Array.isArray(e.message.content) ? e.message.content : [];
+    if (e.type === 'assistant') for (const b of content) if (b.type === 'tool_use') {
+      st.toolCount++;
+      if (/^(Edit|Write|MultiEdit|NotebookEdit)$/.test(b.name)) st.editCount++;
+    }
+    if (e.type === 'user' && (typeof e.message?.content === 'string' || content.some(b => b.type === 'text'))) st.prompts++;
+  }
+  // Status from the last meaningful entry.
+  for (let i = tail.length - 1; i >= 0; i--) {
+    const e = tail[i];
+    if (e.type !== 'user' && e.type !== 'assistant') continue;
+    const content = Array.isArray(e.message?.content) ? e.message.content : [];
+    if (e.type === 'assistant') {
+      const tu = [...content].reverse().find(b => b.type === 'tool_use');
+      if (tu) {
+        st.status = 'working'; st.tool = tu.name;
+        const f = tu.input && (tu.input.file_path || tu.input.notebook_path || tu.input.path);
+        st.file = f ? String(f).split(/[\\/]/).pop() : null;
+      } else st.status = e.message?.stop_reason === 'end_turn' || content.some(b => b.type === 'text') ? 'idle' : 'thinking';
+    } else st.status = 'thinking'; // a prompt or a tool result: Claude is on it
+    break;
+  }
+  transcriptCache.set(file, { mtime: stat.mtimeMs, st });
+  return st;
+}
+function scanTranscripts(maxAgeMs) {
+  const out = [];
+  const now = Date.now();
+  let dirs = [];
+  try { dirs = fs.readdirSync(PROJECTS_DIR, { withFileTypes: true }).filter(d => d.isDirectory()); } catch { return out; }
+  for (const d of dirs) {
+    const dir = path.join(PROJECTS_DIR, d.name);
+    let files = [];
+    try { files = fs.readdirSync(dir).filter(f => f.endsWith('.jsonl')); } catch { continue; }
+    for (const f of files) {
+      const full = path.join(dir, f);
+      let stat; try { stat = fs.statSync(full); } catch { continue; }
+      if (now - stat.mtimeMs > maxAgeMs) continue;
+      try { out.push({ ...sessionFromTranscript(full, stat) }); } catch (e) { log('transcript', f, e.message); }
+    }
+  }
+  return out;
+}
+
 function listSessions(cfg) {
   let files = [];
   try { files = fs.readdirSync(STATE_DIR).filter(f => f.endsWith('.json')); } catch {}
   const now = Date.now();
-  const out = [];
+  const maxAge = cfg.idleTimeoutMinutes * 60e3;
+  const fromHooks = new Map();
   for (const f of files) {
     const full = path.join(STATE_DIR, f);
     const st = readJson(full, null);
     if (!st) continue;
     if (now - (st.updatedAt || 0) > 24 * 3600e3) { try { fs.unlinkSync(full); } catch {} continue; }
+    fromHooks.set(st.id, st);
+  }
+  // Hook state is more precise; transcripts fill in sessions the hooks have not reported yet
+  // and keep a session alive while Claude writes to it between hook events.
+  const merged = new Map();
+  for (const t of scanTranscripts(maxAge)) {
+    const h = fromHooks.get(t.id);
+    if (h && h.ended && t.updatedAt <= h.updatedAt + 5000) continue; // closed session
+    if (h && !h.ended) {
+      if (!h.transcript) h.transcript = t.transcript;
+      if (!h.cwd) h.cwd = t.cwd;
+      if (t.updatedAt > h.updatedAt + 15000) { h.status = t.status; h.tool = t.tool; h.file = t.file; }
+      h.updatedAt = Math.max(h.updatedAt, t.updatedAt);
+      merged.set(t.id, h);
+    } else merged.set(t.id, t);
+  }
+  for (const [id, h] of fromHooks) if (!h.ended && !merged.has(id)) merged.set(id, h);
+
+  const out = [];
+  for (const st of merged.values()) {
     const age = (now - st.updatedAt) / 60000;
     if (age > cfg.idleTimeoutMinutes) continue;
     if ((st.status === 'working' || st.status === 'thinking' || st.status === 'compacting') && age > 10) st.status = 'idle';
