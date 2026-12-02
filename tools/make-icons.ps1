@@ -17,7 +17,8 @@ $badges = @(
   @{ name = 'thinking';   top = '#A5B4FC'; bottom = '#6366F1'; glyph = [char]0xEA80 },  # lightbulb
   @{ name = 'idle';       top = '#A1A1AA'; bottom = '#52525B'; glyph = [char]0xE708 },  # moon
   @{ name = 'waiting';    top = '#FCD34D'; bottom = '#F59E0B'; glyph = [char]0xE7BA },  # warning
-  @{ name = 'compacting'; top = '#F9A8D4'; bottom = '#DB2777'; glyph = [char]0xE73F }   # collapse
+  @{ name = 'compacting'; top = '#F9A8D4'; bottom = '#DB2777'; glyph = [char]0xE73F },  # collapse
+  @{ name = 'chatting';   top = '#7DD3FC'; bottom = '#0284C7'; glyph = [char]0xE8BD }   # message
 )
 foreach ($b in $badges) {
   $bmp, $g = New-Canvas 256

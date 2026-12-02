@@ -1,0 +1,41 @@
+# Builds the macOS app (dmg + zip, universal) and attaches it to the GitHub release of the tag.
+# The Windows installer is built and uploaded separately. The macOS build is not signed:
+# the first launch needs right click > Open (Gatekeeper).
+name: macOS build
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to attach the build to (e.g. v2.0.0)'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  mac:
+    runs-on: macos-latest
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx electron-builder --mac --publish never
+      - name: Wait for the release, then upload
+        run: |
+          for i in $(seq 1 60); do
+            gh release view "$TAG" >/dev/null 2>&1 && break
+            echo "Waiting for release $TAG..."; sleep 30
+          done
+          gh release upload "$TAG" dist/*.dmg dist/*-mac.zip dist/latest-mac.yml --clobber

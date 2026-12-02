@@ -10,7 +10,9 @@ const { EventEmitter } = require('events');
 const DEFAULT_CLIENT_ID = '1577634618507530250';
 const MARKER = '_claudeDiscordRpc';
 
-const APPDATA = process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming');
+const APPDATA = process.env.APPDATA || (process.platform === 'darwin'
+  ? path.join(os.homedir(), 'Library', 'Application Support')
+  : process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'));
 const CONFIG_DIR = path.join(APPDATA, 'claude-discord-rpc');
 const CONFIG_FILE = path.join(CONFIG_DIR, 'config.json');
 const LOG_FILE = path.join(CONFIG_DIR, 'app.log');
@@ -39,8 +41,16 @@ const DEFAULT_CONFIG = {
   buttons: [],            // [{ label, url }] boutons perso (2 max avec GitHub)
   images: {},             // { large, working, thinking, idle, waiting, compacting } : URL https ou clé d'asset
   pinnedStatus: null,     // statut affiché en permanence sur Discord (null = suit Claude en direct)
+  rotationSeconds: 20,    // durée de chaque texte quand un statut en a plusieurs
+  projects: {},           // réglages par projet : { "<nom>": { alias, hidden, templates, images, buttons, ... } }
+  profiles: {},           // cartes enregistrées : { "<nom>": { templates, images, ... } }
+  hotkey: 'CommandOrControl+Alt+P', // pause / reprise
+  detectChat: true,       // afficher « Discute avec Claude » (app de bureau, claude.ai)
+  autoUpdate: true,
   configVersion: 2,
 };
+const CARD_KEYS = ['templates', 'largeText', 'smallText', 'githubLabel', 'buttons', 'images',
+  'activityType', 'statusDisplay', 'rotationSeconds', 'projects', 'showElapsed', 'showGithubButton'];
 
 // ------------------------------------------------------------------ utils
 function log(...a) {
@@ -91,9 +101,45 @@ function loadConfig() {
   }
   return deepMerge(DEFAULT_CONFIG, user);
 }
+function mergePatch(base, patch) {
+  const out = { ...base };
+  for (const [k, v] of Object.entries(patch || {})) {
+    if (v && typeof v === 'object' && !Array.isArray(v)) {
+      out[k] = Object.keys(v).length === 0 ? {} : mergePatch(base && typeof base[k] === 'object' && !Array.isArray(base[k]) ? base[k] : {}, v);
+    } else out[k] = v;
+  }
+  return out;
+}
 function saveConfig(patch) {
   const user = readJson(CONFIG_FILE, {}) || {};
-  writeJsonAtomic(CONFIG_FILE, deepMerge(user, patch));
+  writeJsonAtomic(CONFIG_FILE, mergePatch(user, patch));
+  return loadConfig();
+}
+// Replaces whole keys (no merge), e.g. when loading a profile.
+function replaceConfig(values) {
+  const user = readJson(CONFIG_FILE, {}) || {};
+  for (const [k, v] of Object.entries(values)) { if (v === undefined) delete user[k]; else user[k] = v; }
+  writeJsonAtomic(CONFIG_FILE, user);
+  return loadConfig();
+}
+function saveProfile(name) {
+  const cfg = loadConfig();
+  const snap = {};
+  for (const k of CARD_KEYS) snap[k] = JSON.parse(JSON.stringify(cfg[k] ?? null));
+  return saveConfig({ profiles: { [name]: snap }, activeProfile: name });
+}
+function loadProfile(name) {
+  const p = loadConfig().profiles?.[name];
+  if (!p) return loadConfig();
+  const values = { activeProfile: name };
+  for (const k of CARD_KEYS) values[k] = p[k] === null ? undefined : p[k];
+  return replaceConfig(values);
+}
+function deleteProfile(name) {
+  const user = readJson(CONFIG_FILE, {}) || {};
+  if (user.profiles) delete user.profiles[name];
+  if (user.activeProfile === name) delete user.activeProfile;
+  writeJsonAtomic(CONFIG_FILE, user);
   return loadConfig();
 }
 function clamp(s, max = 128) {
@@ -258,7 +304,7 @@ function prettyModel(id) {
 // Every line shown on Discord is a template the user can edit. Variables are written {name}.
 // Segments are separated by " · "; a segment whose variable is empty is dropped, so
 // "Réfléchit… · {model}" becomes "Réfléchit…" when the model is hidden.
-const STATUSES = ['working', 'thinking', 'idle', 'waiting', 'compacting'];
+const STATUSES = ['working', 'thinking', 'idle', 'waiting', 'compacting', 'chatting'];
 const ASSET_BASE = 'https://raw.githubusercontent.com/camraa/ClaudeDiscordRPC/main/assets/';
 const DEFAULT_IMAGES = {
   large: ASSET_BASE + 'claude.png',
@@ -267,6 +313,7 @@ const DEFAULT_IMAGES = {
   idle: ASSET_BASE + 'idle.png',
   waiting: ASSET_BASE + 'waiting.png',
   compacting: ASSET_BASE + 'compacting.png',
+  chatting: ASSET_BASE + 'chatting.png',
 };
 
 const T = {
@@ -276,7 +323,8 @@ const T = {
     todo: 'Organise ses tâches', tool: t => `Utilise ${t}`,
     tools: n => n ? `${n} outil${n > 1 ? 's' : ''} utilisé${n > 1 ? 's' : ''}` : '',
     edits: n => n ? `${n} modification${n > 1 ? 's' : ''}` : '',
-    s: { working: 'Au travail', thinking: 'Réfléchit', idle: 'Inactif', waiting: 'En attente', compacting: 'Compacte' },
+    s: { working: 'Au travail', thinking: 'Réfléchit', idle: 'Inactif', waiting: 'En attente', compacting: 'Compacte', chatting: 'Discute' },
+    days: n => n ? `${n} jour${n > 1 ? 's' : ''}` : '', desktop: "l'app Claude", web: 'claude.ai',
   },
   en: {
     secret: 'a secret project', aFile: 'a file', edit: f => `Editing ${f}`, write: f => `Writing ${f}`, read: f => `Reading ${f}`,
@@ -284,25 +332,28 @@ const T = {
     todo: 'Planning tasks', tool: t => `Using ${t}`,
     tools: n => n ? `${n} tool${n > 1 ? 's' : ''} used` : '',
     edits: n => n ? `${n} edit${n > 1 ? 's' : ''}` : '',
-    s: { working: 'Working', thinking: 'Thinking', idle: 'Idle', waiting: 'Waiting', compacting: 'Compacting' },
+    s: { working: 'Working', thinking: 'Thinking', idle: 'Idle', waiting: 'Waiting', compacting: 'Compacting', chatting: 'Chatting' },
+    days: n => n ? `${n} day${n > 1 ? 's' : ''}` : '', desktop: 'the Claude app', web: 'claude.ai',
   },
 };
 
 const DEFAULT_TEMPLATES = {
   fr: {
-    working: { details: 'Code sur {project}', state: '{action}' },
+    working: { details: 'Code sur {project}', state: '{action}', extra: [{ details: '{project} · {branch}', state: "{projectToday} sur ce projet aujourd'hui" }] },
     thinking: { details: 'Réfléchit sur {project}', state: 'Réfléchit… · {model}' },
-    idle: { details: 'En pause sur {project}', state: '{model} · {edits}' },
+    idle: { details: 'En pause sur {project}', state: '{model} · {edits}', extra: [{ details: "{todayTime} de code aujourd'hui", state: 'Série de {streak}' }] },
     waiting: { details: 'Attend une réponse · {project}', state: 'Demande une autorisation' },
     compacting: { details: 'Compacte le contexte · {project}', state: '{model}' },
+    chatting: { details: 'Discute avec Claude', state: 'Sur {chatApp}' },
     largeText: 'Claude Code · {model}', smallText: '{status}', githubLabel: 'Voir sur GitHub',
   },
   en: {
-    working: { details: 'Coding on {project}', state: '{action}' },
+    working: { details: 'Coding on {project}', state: '{action}', extra: [{ details: '{project} · {branch}', state: '{projectToday} on this project today' }] },
     thinking: { details: 'Thinking about {project}', state: 'Thinking… · {model}' },
-    idle: { details: 'Idling in {project}', state: '{model} · {edits}' },
+    idle: { details: 'Idling in {project}', state: '{model} · {edits}', extra: [{ details: '{todayTime} of coding today', state: '{streak} streak' }] },
     waiting: { details: 'Waiting for input · {project}', state: 'Asking for permission' },
     compacting: { details: 'Compacting context · {project}', state: '{model}' },
+    chatting: { details: 'Chatting with Claude', state: 'On {chatApp}' },
     largeText: 'Claude Code · {model}', smallText: '{status}', githubLabel: 'View on GitHub',
   },
 };
@@ -312,9 +363,21 @@ const VARIABLES = [
   ['tool', 'Outil utilisé (Edit, Bash…)'], ['model', 'Modèle (Opus 5.5)'], ['branch', 'Branche git'], ['repo', 'Dépôt GitHub (owner/repo)'],
   ['status', 'Statut (Au travail…)'], ['edits', '« 3 modifications »'], ['editCount', 'Nombre de modifications'],
   ['tools', '« 9 outils utilisés »'], ['toolCount', "Nombre d'outils"], ['prompts', 'Nombre de demandes'], ['sessions', 'Sessions ouvertes'],
+  ['todayTime', "Temps de code aujourd'hui"], ['weekTime', 'Temps sur 7 jours'], ['totalTime', 'Temps total'],
+  ['projectToday', "Temps sur ce projet aujourd'hui"], ['projectTotal', 'Temps total sur ce projet'],
+  ['streak', 'Série de jours (« 3 jours »)'], ['todayEdits', "Modifications aujourd'hui"], ['chatApp', "Où tu discutes (app, claude.ai)"],
 ];
 
+// Project settings (alias, hidden, own templates/images/buttons) layered over the global ones.
+function effectiveConfig(cfg, project) {
+  const p = cfg.projects && cfg.projects[project];
+  if (!p) return cfg;
+  const merged = deepMerge(cfg, p);
+  if (p.hidden) merged.hideProject = true;
+  return merged;
+}
 function projectName(st) {
+  if (st.projectOverride) return st.projectOverride;
   if (st.sample) return 'mon-projet';
   const g = gitInfo(st.cwd);
   return path.basename(g.root || st.cwd || '') || 'Claude Code';
@@ -341,12 +404,17 @@ function shortTool(tool) { return tool && tool.startsWith('mcp__') ? tool.split(
 function buildVars(st, cfg, ctx = {}) {
   const t = T[cfg.lang] || T.fr;
   const hidden = isHidden(st, cfg);
+  const name = projectName(st);
+  const alias = cfg.projects?.[name]?.alias;
+  const stats = ctx.stats, fmt = ctx.fmt || (() => '');
+  const lang = cfg.lang === 'en' ? 'en' : 'fr';
+  const proj = stats && stats.projects[name];
   const status = st.status || 'idle';
   const g = hidden ? {} : gitInfo(st.cwd);
   const file = cfg.showFile && !hidden ? (st.file || '') : '';
   const model = cfg.showModel ? (st.model || prettyModel(modelFromTranscript(st.transcript)) || '') : '';
   return {
-    project: hidden ? t.secret : projectName(st),
+    project: hidden ? t.secret : (alias || name),
     action: status === 'working' ? toolLabel(t, st.tool || '', file) : t.s[status] || '',
     file, tool: status === 'working' ? shortTool(st.tool) : '',
     model, branch: g.branch || '', repo: g.github ? g.github.replace('https://github.com/', '') : '',
@@ -354,6 +422,11 @@ function buildVars(st, cfg, ctx = {}) {
     edits: t.edits(st.editCount || 0), editCount: String(st.editCount || 0),
     tools: t.tools(st.toolCount || 0), toolCount: String(st.toolCount || 0),
     prompts: String(st.prompts || 0), sessions: String(ctx.sessions || 1),
+    todayTime: stats ? fmt(stats.today.ms, lang) : '', weekTime: stats ? fmt(stats.week.ms, lang) : '',
+    totalTime: stats ? fmt(stats.total.ms, lang) : '',
+    projectToday: proj && !hidden ? fmt(proj.today, lang) : '', projectTotal: proj && !hidden ? fmt(proj.total, lang) : '',
+    streak: stats ? t.days(stats.streak) : '', todayEdits: stats && stats.today.edits ? String(stats.today.edits) : '',
+    chatApp: st.chatApp ? t[st.chatApp] || st.chatApp : '',
   };
 }
 function renderTemplate(tpl, vars) {
@@ -368,6 +441,13 @@ function renderTemplate(tpl, vars) {
     return empty ? '' : out.trim();
   }).filter(Boolean).join(' · ');
 }
+// Texts shown for a status, in rotation order: the main one, then the extra ones.
+function framesFor(cfg, status) {
+  const d = (DEFAULT_TEMPLATES[cfg.lang] || DEFAULT_TEMPLATES.fr)[status];
+  const c = (cfg.templates || {})[status] || {};
+  const extra = Array.isArray(c.extra) ? c.extra : (d.extra || []);
+  return [{ details: c.details || d.details, state: c.state || d.state }, ...extra.filter(x => x && (x.details || x.state))];
+}
 function templatesFor(cfg) {
   const d = DEFAULT_TEMPLATES[cfg.lang] || DEFAULT_TEMPLATES.fr;
   const c = cfg.templates || {};
@@ -380,12 +460,20 @@ function templatesFor(cfg) {
 }
 function validUrl(u) { return /^https?:\/\/\S+$/i.test(u || ''); }
 
-function buildActivity(st, cfg, ctx = {}) {
+function buildActivity(st, globalCfg, ctx = {}) {
   const status = STATUSES.includes(st.status) ? st.status : 'idle';
+  const cfg = st.status === 'chatting' ? globalCfg : effectiveConfig(globalCfg, projectName(st));
   const vars = buildVars({ ...st, status }, cfg, ctx);
   const tpl = templatesFor(cfg);
-  const details = renderTemplate(tpl[status].details, vars) || vars.status;
-  const state = renderTemplate(tpl[status].state, vars) || vars.status;
+  // Rotation: keep the texts whose first line is not empty, show one per period.
+  const frames = framesFor(cfg, status)
+    .map(f => ({ details: renderTemplate(f.details, vars), state: renderTemplate(f.state, vars) }))
+    .filter((f, i) => i === 0 || f.details);
+  const period = Math.max(10, Number(cfg.rotationSeconds) || 20) * 1000;
+  const idx = ctx.frame != null ? Math.min(ctx.frame, frames.length - 1) : Math.floor(Date.now() / period) % frames.length;
+  const frame = frames[idx] || frames[0];
+  const details = frame.details || vars.status;
+  const state = frame.state || vars.status;
   const img = { ...DEFAULT_IMAGES, ...(cfg.images || {}) };
 
   const activity = {
@@ -428,6 +516,7 @@ function sampleSession(status) {
 }
 function previewActivity(cfg, status, current, ctx) {
   const base = current ? { ...current, status } : sampleSession(status);
+  if (status === 'chatting') { base.chatApp = base.chatApp || 'desktop'; }
   if (current && status === 'working' && !base.tool) { base.tool = 'Edit'; base.file = base.file || 'index.ts'; }
   const a = buildActivity(base, cfg, ctx);
   return a;
@@ -563,6 +652,11 @@ function listSessions(cfg) {
 }
 
 // ------------------------------------------------------------------ Discord IPC
+function ipcPath(i) {
+  if (process.platform === 'win32') return `\\\\?\\pipe\\discord-ipc-${i}`;
+  const dir = process.env.XDG_RUNTIME_DIR || process.env.TMPDIR || process.env.TMP || process.env.TEMP || '/tmp';
+  return path.join(dir.replace(/\/$/, ''), `discord-ipc-${i}`);
+}
 class DiscordIPC extends EventEmitter {
   constructor(clientId) {
     super();
@@ -572,7 +666,7 @@ class DiscordIPC extends EventEmitter {
   connect(i = 0) {
     if (this.closed || this.sock) return;
     if (i > 9) { this.retry(); return; }
-    const sock = net.createConnection(`\\\\?\\pipe\\discord-ipc-${i}`);
+    const sock = net.createConnection(ipcPath(i));
     sock.once('error', () => { sock.destroy(); this.connect(i + 1); });
     sock.once('connect', () => {
       this.sock = sock;
@@ -632,5 +726,6 @@ module.exports = {
   CONFIG_FILE, LOG_FILE, CLAUDE_SETTINGS, DEFAULT_CONFIG,
   log, loadConfig, saveConfig, installHooks, uninstallHooks, hooksStatus, runHook,
   listSessions, buildActivity, previewActivity, templatesFor, DiscordIPC,
-  STATUSES, VARIABLES, DEFAULT_TEMPLATES, DEFAULT_IMAGES,
+  STATUSES, VARIABLES, DEFAULT_TEMPLATES, DEFAULT_IMAGES, CARD_KEYS,
+  saveProfile, loadProfile, deleteProfile, framesFor, effectiveConfig, projectName,
 };

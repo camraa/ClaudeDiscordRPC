@@ -1,13 +1,14 @@
 {
   "name": "claude-discord-rpc",
   "productName": "Claude Discord RPC",
-  "version": "1.2.0",
-  "description": "Discord Rich Presence for Claude Code, with a macOS-style UI. Lives in the system tray.",
+  "version": "2.0.0",
+  "description": "Discord Rich Presence for Claude Code, with a macOS-style UI. Lives in the system tray / menu bar.",
   "main": "src/main.js",
   "license": "MIT",
   "scripts": {
     "start": "electron .",
-    "dist": "electron-builder --win"
+    "dist": "electron-builder --win --publish never",
+    "dist:mac": "electron-builder --mac --publish never"
   },
   "build": {
     "appId": "com.camraa.claudediscordrpc",
@@ -37,11 +38,42 @@
       "perMachine": false,
       "runAfterFinish": true,
       "artifactName": "ClaudeDiscordRPC-Setup-${version}.exe"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "camraa",
+        "repo": "ClaudeDiscordRPC"
+      }
+    ],
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "universal"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "universal"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "category": "public.app-category.developer-tools",
+      "artifactName": "ClaudeDiscordRPC-${version}-mac.${ext}"
+    },
+    "dmg": {
+      "artifactName": "ClaudeDiscordRPC-${version}.dmg"
     }
   },
   "devDependencies": {
     "electron": "^45.6.0",
     "electron-builder": "^26.18.0"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
   }
 }
-

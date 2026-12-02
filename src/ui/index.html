@@ -29,6 +29,7 @@
 
     <nav class="nav">
       <button class="nav-item active" data-page="presence"><span class="ico ico-orange">✦</span>Présence</button>
+      <button class="nav-item" data-page="stats"><span class="ico ico-teal">▮</span>Statistiques</button>
       <button class="nav-item" data-page="card"><span class="ico ico-pink">✎</span>Carte Discord</button>
       <button class="nav-item" data-page="sessions"><span class="ico ico-blue">⌘</span>Sessions</button>
       <button class="nav-item" data-page="settings"><span class="ico ico-gray">⚙︎</span>Réglages</button>
@@ -104,6 +105,11 @@
 
       <!-- CARD EDITOR -->
       <section class="page" id="page-card">
+        <div class="scope-bar">
+          <span class="scope-label">Carte pour</span>
+          <select class="field select" id="scopeSel"></select>
+          <span class="scope-hint" id="scopeHint">Réglages communs à tous les projets.</span>
+        </div>
         <div class="editor-top glass">
           <div class="editor-preview">
             <div class="eyebrow">Aperçu · <span id="edStatusName">Au travail</span></div>
@@ -138,6 +144,7 @@
               <button data-status="idle">Inactif</button>
               <button data-status="waiting">En attente</button>
               <button data-status="compacting">Compacte</button>
+              <button data-status="chatting">Discute</button>
             </div>
             <div class="eyebrow mt">Variables · clique pour insérer</div>
             <div class="chips" id="varChips"></div>
@@ -146,12 +153,16 @@
 
         <div class="group-title">Texte de la carte · <span id="edStatusName2">Au travail</span></div>
         <div class="group glass">
+          <div class="row frame-head" data-frame="0"><div class="row-text"><div>Texte 1</div><small>Affiché en premier.</small></div><button class="btn" data-show-frame="0">Aperçu</button></div>
           <div class="row col"><div class="row-text"><div>Ligne 1</div></div>
             <div class="inline"><input class="field" data-tpl="details" spellcheck="false"><button class="btn icon" data-reset-tpl="details" title="Texte par défaut">↺</button></div></div>
           <div class="row col"><div class="row-text"><div>Ligne 2</div></div>
             <div class="inline"><input class="field" data-tpl="state" spellcheck="false"><button class="btn icon" data-reset-tpl="state" title="Texte par défaut">↺</button></div></div>
+          <div id="extraFrames"></div>
+          <div class="row"><button class="btn" id="addFrame">＋ Ajouter un texte qui alterne</button>
+            <div class="rot"><small>Change toutes les</small><div class="stepper"><button data-rot="-5">−</button><span id="rotVal">20</span><button data-rot="5">+</button></div><small>s</small></div></div>
         </div>
-        <p class="hint">Tes modifications sont enregistrées automatiquement. Sépare les morceaux par « · » : un morceau dont la variable est vide disparaît tout seul.</p>
+        <p class="hint">Tes modifications sont enregistrées automatiquement. Avec plusieurs textes, Discord les fait défiler. Sépare les morceaux par « · » : un morceau dont la variable est vide disparaît tout seul, et un texte dont la ligne 1 est vide est sauté.</p>
 
         <div class="group-title">Texte au survol des images</div>
         <div class="group glass">
@@ -186,7 +197,39 @@
         </div>
         <p class="hint">Discord n'affiche pas tes propres boutons sur ton profil : seuls les autres les voient.</p>
 
+        <div id="projGroup" hidden>
+          <div class="group-title">Projet · <span id="projName2"></span></div>
+          <div class="group glass">
+            <div class="row col"><div class="row-text"><div>Nom affiché</div><small>Remplace le nom du dossier dans {project}.</small></div>
+              <input class="field" id="projAlias" spellcheck="false" maxlength="60"></div>
+            <label class="row"><div class="row-text"><div>Masquer ce projet</div><small>Affiche « un projet secret » et retire le bouton GitHub.</small></div><input type="checkbox" class="switch" id="projHidden"></label>
+            <div class="row"><div class="row-text"><div>Réglages propres à ce projet</div><small>Ce que tu changes ici ne vaut que pour ce projet. Le reste suit la carte commune.</small></div><button class="btn danger" id="projDelete">Revenir à la carte commune</button></div>
+          </div>
+        </div>
+
+        <div class="group-title">Profils de carte</div>
+        <div class="group glass">
+          <div id="profileList"></div>
+          <div class="row"><input class="field" id="profileName" placeholder="Nom du profil (ex. Stream, Travail)" maxlength="40"><button class="btn primary" id="profileSave">Enregistrer la carte actuelle</button></div>
+        </div>
+        <p class="hint">Un profil garde les textes, images, boutons et réglages par projet. Change de profil ici ou depuis l'icône de la barre système.</p>
+
         <div class="center"><button class="btn danger" id="resetCard">Tout remettre par défaut</button></div>
+      </section>
+
+      <!-- STATS -->
+      <section class="page" id="page-stats">
+        <div class="stat-grid">
+          <div class="stat glass"><div class="stat-l">Aujourd'hui</div><div class="stat-n" id="sToday">—</div><div class="stat-s" id="sTodaySub"></div></div>
+          <div class="stat glass"><div class="stat-l">7 derniers jours</div><div class="stat-n" id="sWeek">—</div><div class="stat-s" id="sWeekSub"></div></div>
+          <div class="stat glass"><div class="stat-l">Au total</div><div class="stat-n" id="sTotal">—</div><div class="stat-s" id="sTotalSub"></div></div>
+          <div class="stat glass"><div class="stat-l">Série</div><div class="stat-n" id="sStreak">—</div><div class="stat-s">jours d'affilée</div></div>
+        </div>
+        <div class="group-title">14 derniers jours</div>
+        <div class="group glass chart-wrap"><div class="bars" id="bars"></div></div>
+        <div class="group-title">Projets</div>
+        <div class="group glass" id="projStats"></div>
+        <p class="hint">Calculé depuis l'historique de Claude Code sur cet ordinateur (temps actif : les pauses de plus de 5 minutes ne comptent pas). Rien n'est envoyé ailleurs. Ces chiffres sont utilisables dans la carte : {todayTime}, {streak}, {projectToday}…</p>
       </section>
 
       <!-- SESSIONS -->
@@ -200,10 +243,24 @@
       <section class="page" id="page-settings">
         <div class="group-title">Général</div>
         <div class="group glass">
-          <label class="row"><div class="row-text"><div>Lancer au démarrage de Windows</div><small>L'app démarre réduite dans la barre système.</small></div><input type="checkbox" class="switch" id="autostart"></label>
+          <label class="row"><div class="row-text"><div>Lancer au démarrage <span id="osName">de Windows</span></div><small>L'app démarre réduite dans la barre système.</small></div><input type="checkbox" class="switch" id="autostart"></label>
           <label class="row"><div class="row-text"><div>Démarrer réduit</div><small>Au démarrage automatique, ne pas ouvrir la fenêtre.</small></div><input type="checkbox" class="switch" data-cfg="startHidden"></label>
           <div class="row"><div class="row-text"><div>Langue du statut</div></div>
             <div class="segmented small" id="langSeg"><button data-lang="fr">Français</button><button data-lang="en">English</button></div></div>
+          <div class="row"><div class="row-text"><div>Raccourci pause / reprise</div><small id="hotkeySub">Clique dans le champ puis appuie sur la combinaison.</small></div>
+            <div class="inline"><input class="field mono hotkey" id="hotkey" readonly><button class="btn icon" id="hotkeyClear" title="Aucun raccourci">✕</button></div></div>
+        </div>
+
+        <div class="group-title" id="detectTitle">Détection</div>
+        <div class="group glass" id="detectGroup">
+          <label class="row"><div class="row-text"><div>Afficher quand je discute avec Claude</div><small>Statut « Discute » quand l'app Claude ou claude.ai est au premier plan. Le titre des fenêtres reste sur cet ordinateur.</small></div><input type="checkbox" class="switch" data-cfg="detectChat"></label>
+        </div>
+
+        <div class="group-title">Mises à jour</div>
+        <div class="group glass">
+          <div class="row"><div class="row-text"><div>Version <span id="updVer"></span></div><small id="updSub">—</small></div><div class="inline"><button class="btn" id="updCheck">Rechercher</button><button class="btn primary" id="updInstall" hidden>Redémarrer et installer</button></div></div>
+          <label class="row"><div class="row-text"><div>Mises à jour automatiques</div><small>Télécharge les nouvelles versions depuis GitHub et les installe au prochain redémarrage de l'app.</small></div><input type="checkbox" class="switch" data-cfg="autoUpdate"></label>
+          <div class="row"><div class="row-text"><div>Notes de version</div></div><button class="btn" data-open="releases">Ouvrir</button></div>
         </div>
 
         <div class="group-title">Carte Discord</div>
