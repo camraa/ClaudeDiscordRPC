@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https://cdn.discordapp.com data:; style-src 'self'; script-src 'self'">
+<title>Claude Discord RPC</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="window">
+  <div class="wallpaper" aria-hidden="true"><i class="b1"></i><i class="b2"></i><i class="b3"></i></div>
+
+  <aside class="sidebar glass">
+    <div class="titlebar drag">
+      <div class="lights no-drag">
+        <button class="light close" data-win="close" title="Réduire dans la barre système"><svg viewBox="0 0 10 10"><path d="M2.5 2.5l5 5M7.5 2.5l-5 5"/></svg></button>
+        <button class="light min" data-win="minimize" title="Réduire"><svg viewBox="0 0 10 10"><path d="M2 5h6"/></svg></button>
+        <button class="light zoom" data-win="zoom" title="Agrandir"><svg viewBox="0 0 10 10"><path d="M3 3h3.2L3 6.2zM7 7H3.8L7 3.8z" class="fill"/></svg></button>
+      </div>
+    </div>
+
+    <div class="me">
+      <div class="avatar" id="avatar"><span>C</span></div>
+      <div class="me-text">
+        <div class="me-name" id="meName">Discord</div>
+        <div class="me-sub"><span class="dot" id="meDot"></span><span id="meSub">Connexion…</span></div>
+      </div>
+    </div>
+
+    <nav class="nav">
+      <button class="nav-item active" data-page="presence"><span class="ico ico-orange">✦</span>Présence</button>
+      <button class="nav-item" data-page="sessions"><span class="ico ico-blue">⌘</span>Sessions</button>
+      <button class="nav-item" data-page="settings"><span class="ico ico-gray">⚙︎</span>Réglages</button>
+      <button class="nav-item" data-page="discord"><span class="ico ico-indigo">◎</span>Discord</button>
+      <button class="nav-item" data-page="claude"><span class="ico ico-green">❯</span>Claude Code</button>
+    </nav>
+
+    <div class="sidebar-foot">
+      <button class="pill-btn" id="quitBtn">Quitter l'application</button>
+      <div class="ver" id="ver">v1.0.0</div>
+    </div>
+  </aside>
+
+  <main class="content">
+    <header class="toolbar drag">
+      <h1 id="pageTitle">Présence</h1>
+      <div class="toolbar-right no-drag">
+        <div class="segmented" id="pauseSeg">
+          <button data-pause="0" class="on">En direct</button>
+          <button data-pause="30">30 min</button>
+          <button data-pause="120">2 h</button>
+          <button data-pause="-1">Pause</button>
+        </div>
+      </div>
+    </header>
+
+    <div class="scroll">
+      <!-- PRESENCE -->
+      <section class="page active" id="page-presence">
+        <div class="hero glass">
+          <div class="hero-left">
+            <div class="eyebrow">Aperçu Discord</div>
+            <div class="dcard">
+              <div class="dcard-head">En train de jouer</div>
+              <div class="dcard-body">
+                <div class="dart">
+                  <div class="dart-large"><img id="claudeArt" src="../../build/icon.png" alt=""></div>
+                  <div class="dart-small" id="smallBadge"></div>
+                </div>
+                <div class="dtext">
+                  <div class="dname">Claude Code</div>
+                  <div class="ddetails" id="pvDetails">—</div>
+                  <div class="dstate" id="pvState">—</div>
+                  <div class="delapsed" id="pvElapsed"></div>
+                </div>
+              </div>
+              <a class="dbutton" id="pvButton" hidden>Voir sur GitHub</a>
+            </div>
+          </div>
+          <div class="hero-right">
+            <div class="big-status" id="bigStatus">
+              <div class="pulse"></div>
+              <div>
+                <div class="big-title" id="bigTitle">En attente</div>
+                <div class="big-sub" id="bigSub">Lance Claude Code pour afficher ta présence.</div>
+              </div>
+            </div>
+            <div class="stats">
+              <div class="stat glass-inner"><div class="stat-n" id="stSessions">0</div><div class="stat-l">sessions actives</div></div>
+              <div class="stat glass-inner"><div class="stat-n" id="stTools">0</div><div class="stat-l">outils utilisés</div></div>
+              <div class="stat glass-inner"><div class="stat-n" id="stEdits">0</div><div class="stat-l">modifications</div></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="group-title">Visibilité rapide</div>
+        <div class="group glass">
+          <label class="row"><div class="row-text"><div>Masquer le nom du projet</div><small>Affiche « un projet secret » et retire le bouton GitHub.</small></div><input type="checkbox" class="switch" data-cfg="hideProject"></label>
+          <label class="row"><div class="row-text"><div>Afficher le fichier modifié</div></div><input type="checkbox" class="switch" data-cfg="showFile"></label>
+          <label class="row"><div class="row-text"><div>Afficher le modèle</div></div><input type="checkbox" class="switch" data-cfg="showModel"></label>
+        </div>
+      </section>
+
+      <!-- SESSIONS -->
+      <section class="page" id="page-sessions">
+        <div class="group-title">Sessions Claude Code ouvertes</div>
+        <div class="group glass" id="sessionList"></div>
+        <p class="hint">La session la plus récente est celle affichée sur Discord. Une session disparaît à sa fermeture ou après le délai d'inactivité.</p>
+      </section>
+
+      <!-- SETTINGS -->
+      <section class="page" id="page-settings">
+        <div class="group-title">Général</div>
+        <div class="group glass">
+          <label class="row"><div class="row-text"><div>Lancer au démarrage de Windows</div><small>L'app démarre réduite dans la barre système.</small></div><input type="checkbox" class="switch" id="autostart"></label>
+          <label class="row"><div class="row-text"><div>Démarrer réduit</div><small>Au démarrage automatique, ne pas ouvrir la fenêtre.</small></div><input type="checkbox" class="switch" data-cfg="startHidden"></label>
+          <div class="row"><div class="row-text"><div>Langue du statut</div></div>
+            <div class="segmented small" id="langSeg"><button data-lang="fr">Français</button><button data-lang="en">English</button></div></div>
+        </div>
+
+        <div class="group-title">Carte Discord</div>
+        <div class="group glass">
+          <label class="row"><div class="row-text"><div>Chronomètre de session</div></div><input type="checkbox" class="switch" data-cfg="showElapsed"></label>
+          <label class="row"><div class="row-text"><div>Bouton « Voir sur GitHub »</div><small>Seulement si le projet a un remote GitHub.</small></div><input type="checkbox" class="switch" data-cfg="showGithubButton"></label>
+          <label class="row"><div class="row-text"><div>Afficher le fichier modifié</div></div><input type="checkbox" class="switch" data-cfg="showFile"></label>
+          <label class="row"><div class="row-text"><div>Afficher le modèle</div></div><input type="checkbox" class="switch" data-cfg="showModel"></label>
+          <div class="row"><div class="row-text"><div>Effacer après inactivité</div><small>Minutes sans activité avant de retirer la carte.</small></div>
+            <div class="stepper"><button data-step="-5">−</button><span id="idleVal">45</span><button data-step="5">+</button></div></div>
+        </div>
+
+        <div class="group-title">Confidentialité</div>
+        <div class="group glass">
+          <label class="row"><div class="row-text"><div>Masquer le nom du projet</div></div><input type="checkbox" class="switch" data-cfg="hideProject"></label>
+          <div class="row col"><div class="row-text"><div>Projets privés</div><small>Noms de dossiers à toujours masquer, séparés par des virgules.</small></div>
+            <input class="field" id="privateProjects" placeholder="mon-projet, client-x"></div>
+        </div>
+      </section>
+
+      <!-- DISCORD -->
+      <section class="page" id="page-discord">
+        <div class="group-title">Application Discord</div>
+        <div class="group glass">
+          <div class="row col"><div class="row-text"><div>Application ID</div><small>Le nom de cette application Discord s'affiche en titre de la carte.</small></div>
+            <div class="inline"><input class="field mono" id="clientId"><button class="btn" id="saveClientId">Enregistrer</button></div></div>
+          <div class="row"><div class="row-text"><div>État</div></div><div class="badge" id="discordBadge">—</div></div>
+        </div>
+
+        <div class="group-title">Images (Rich Presence → Art Assets)</div>
+        <div class="group glass">
+          <div class="row"><div class="row-text"><div>Grande image</div></div><input class="field small mono" data-img="large"></div>
+          <div class="row"><div class="row-text"><div>Au travail</div></div><input class="field small mono" data-img="working"></div>
+          <div class="row"><div class="row-text"><div>Réfléchit</div></div><input class="field small mono" data-img="thinking"></div>
+          <div class="row"><div class="row-text"><div>Inactif</div></div><input class="field small mono" data-img="idle"></div>
+          <div class="row"><div class="row-text"><div>En attente</div></div><input class="field small mono" data-img="waiting"></div>
+        </div>
+        <p class="hint">Importe des images avec ces noms dans le Developer Portal de ton application Discord, ou colle directement une URL https. <a href="#" id="openPortal">Ouvrir le Developer Portal</a></p>
+      </section>
+
+      <!-- CLAUDE CODE -->
+      <section class="page" id="page-claude">
+        <div class="group-title">Hooks Claude Code</div>
+        <div class="group glass">
+          <div class="row"><div class="row-text"><div>Statut</div><small id="hooksSub">—</small></div><div class="badge" id="hooksBadge">—</div></div>
+          <div class="row"><div class="row-text"><div>Réinstaller les hooks</div><small>À faire si tu as déplacé ou réinstallé l'app.</small></div><button class="btn" id="installHooks">Réinstaller</button></div>
+          <div class="row"><div class="row-text"><div>Retirer les hooks</div><small>Claude Code n'enverra plus rien à l'app.</small></div><button class="btn danger" id="uninstallHooks">Retirer</button></div>
+        </div>
+        <div class="warn glass" id="otherRpc" hidden>
+          <b>claude-rpc est aussi installé.</b> Ses hooks tournent en parallèle et peuvent afficher une deuxième carte sur Discord. Désinstalle-le si tu ne veux que celle-ci.
+        </div>
+        <div class="group-title">Fichiers</div>
+        <div class="group glass">
+          <div class="row"><div class="row-text"><div>Fichier de configuration</div></div><button class="btn" data-open="config">Ouvrir</button></div>
+          <div class="row"><div class="row-text"><div>Journal</div></div><button class="btn" data-open="log">Ouvrir</button></div>
+          <div class="row"><div class="row-text"><div>Code source</div><small>github.com/camraa/ClaudeDiscordRPC</small></div><button class="btn" data-open="repo">GitHub</button></div>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+<div class="toast" id="toast"></div>
+<script src="renderer.js"></script>
+</body>
+</html>
