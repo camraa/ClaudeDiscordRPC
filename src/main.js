@@ -67,13 +67,18 @@ function send(ch, data) { if (win && !win.isDestroyed()) win.webContents.send(ch
 
 // ---------------------------------------------------------------- presence loop
 let lastSnapshot = null;
+let testUntil = 0, testStatus = 'working';
 function tick() {
   cfg = core.loadConfig();
   const sessions = core.listSessions(cfg);
   const paused = Date.now() < pausedUntil;
   const current = sessions[0] || null;
-  const activity = current ? core.buildActivity(current, cfg, { sessions: sessions.length }) : null;
-  rpc.setActivity(paused ? null : activity);
+  const ctx = { sessions: Math.max(1, sessions.length) };
+  const testing = Date.now() < testUntil;
+  const activity = testing
+    ? core.previewActivity(cfg, testStatus, current, ctx) // "Tester sur Discord" from the card editor
+    : current ? core.buildActivity(current, cfg, ctx) : null;
+  rpc.setActivity(paused && !testing ? null : activity);
 
   lastSnapshot = {
     version: app.getVersion(),
@@ -86,6 +91,7 @@ function tick() {
     autostart: autostartEnabled(),
     theme: nativeTheme.shouldUseDarkColors ? 'dark' : 'light',
     appName,
+    test: testing ? { status: testStatus, until: testUntil } : null,
   };
   send('state', lastSnapshot);
   updateTray();
@@ -125,6 +131,12 @@ ipcMain.handle('get-state', () => lastSnapshot);
 ipcMain.handle('meta', () => ({
   statuses: core.STATUSES, variables: core.VARIABLES, defaults: core.DEFAULT_TEMPLATES, images: core.DEFAULT_IMAGES,
 }));
+ipcMain.handle('test-status', (_e, status) => {
+  testStatus = core.STATUSES.includes(status) ? status : 'working';
+  testUntil = status ? Date.now() + 20e3 : 0;
+  tick();
+  if (status) setTimeout(tick, 20500);
+});
 ipcMain.handle('preview', (_e, status) => {
   const sessions = core.listSessions(cfg);
   return core.previewActivity(cfg, status, sessions[0] || null, { sessions: Math.max(1, sessions.length) });
@@ -155,12 +167,15 @@ ipcMain.on('win', (_e, action) => {
 });
 
 // Name of the Discord application: it is the bold title of the card.
-let appName = null;
+// At Windows startup the network is often not ready yet, so retry until it works.
+let appName = null, appNameTimer = null;
 async function fetchAppName(id) {
+  clearTimeout(appNameTimer);
   try {
     const res = await net.fetch(`https://discord.com/api/v10/applications/${id}/rpc`);
-    if (res.ok) { appName = (await res.json()).name || null; tick(); }
+    if (res.ok) { appName = (await res.json()).name || null; tick(); return; }
   } catch (e) { core.log('app name', e.message); }
+  if (id === cfg.clientId) appNameTimer = setTimeout(() => fetchAppName(id), 30e3);
 }
 
 function startRpc() {

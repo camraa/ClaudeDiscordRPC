@@ -255,3 +255,6 @@ img.dart-small[hidden] { display: none; }
 .img-row { display: flex; align-items: center; gap: 12px; }
 .img-row .row-text { width: 110px; flex: none; }
 .img-row .field { flex: 1; }
+.test-row { display: flex; align-items: center; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
+.test-row .live { color: var(--text-2); font-size: 12px; }
+.btn.primary:disabled { opacity: .6; }

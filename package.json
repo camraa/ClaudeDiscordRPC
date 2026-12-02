@@ -1,7 +1,7 @@
 {
   "name": "claude-discord-rpc",
   "productName": "Claude Discord RPC",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Discord Rich Presence for Claude Code, with a macOS-style UI. Lives in the system tray.",
   "main": "src/main.js",
   "license": "MIT",

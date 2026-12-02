@@ -174,7 +174,7 @@ const IMG_ROWS = [['large', 'Grande image', false], ['working', 'Au travail', tr
 // Shows an image when it is an https URL. Asset keys cannot be previewed here.
 function setImg(img, src) {
   const isLarge = img.id === 'pvLarge' || img.id === 'edLarge';
-  if (src && /^https?:/i.test(src)) { if (img.getAttribute('src') !== src) img.src = src; img.hidden = false; }
+  if (src && /^https?:/i.test(src)) { if (baseSrc(img) !== src) img.src = src; img.hidden = false; }
   else if (isLarge) { img.src = '../../build/icon.png'; img.hidden = false; }
   else { img.removeAttribute('src'); img.hidden = true; }
 }
@@ -221,7 +221,7 @@ function renderEditor(force) {
     if (!busy(i)) i.value = c.images?.[key] || '';
     const v = c.images?.[key] || META.images[key];
     const th = i.parentElement.querySelector('.thumb');
-    if (/^https?:/i.test(v)) { if (th.getAttribute('src') !== v) th.src = v; } else th.removeAttribute('src');
+    if (/^https?:/i.test(v)) { if (baseSrc(th) !== v) th.src = v; } else th.removeAttribute('src');
   });
   $$('#typeSeg button').forEach(b => b.classList.toggle('on', Number(b.dataset.type) === Number(c.activityType || 0)));
   $$('#displaySeg button').forEach(b => b.classList.toggle('on', Number(b.dataset.display) === Number(c.statusDisplay || 0)));
@@ -291,3 +291,40 @@ async function initEditor() {
   setInterval(refreshPreview, 4000);
 }
 initEditor();
+
+// ------------------------------------------------ test on Discord + image retry
+const STATUS_LABEL = { working: 'Au travail', thinking: 'Réfléchit', idle: 'Inactif', waiting: 'En attente', compacting: 'Compacte' };
+function renderLive() {
+  const live = $('#liveStatus'), btn = $('#testDiscord');
+  if (!S) return;
+  if (S.test) {
+    const left = Math.max(0, Math.ceil((S.test.until - Date.now()) / 1000));
+    btn.textContent = `Test en cours · ${left} s`; btn.disabled = true;
+    live.textContent = `Discord affiche « ${STATUS_LABEL[S.test.status]} »`;
+  } else {
+    btn.textContent = 'Tester sur Discord'; btn.disabled = false;
+    const cur = S.current?.status;
+    live.textContent = !S.discord.ready ? 'Discord introuvable'
+      : cur ? `Sur Discord maintenant : « ${STATUS_LABEL[cur] || cur} »` : 'Aucune session sur Discord';
+  }
+}
+$('#testDiscord').addEventListener('click', async () => {
+  await window.rpc.testStatus(edStatus);
+  toast(`« ${STATUS_LABEL[edStatus]} » affiché sur Discord pendant 20 s`);
+});
+window.rpc.onState(renderLive);
+setInterval(renderLive, 1000);
+
+// Images that failed to load (often right after Windows starts, before the network is up)
+// are retried every 10 s.
+document.addEventListener('error', e => {
+  const img = e.target;
+  if (!(img instanceof HTMLImageElement) || !/^https?:/i.test(img.src)) return;
+  const tries = Number(img.dataset.tries || 0);
+  if (tries > 30) return;
+  img.dataset.tries = tries + 1;
+  const base = img.src.replace(/[?&]retry=\d+$/, '');
+  setTimeout(() => { if (img.src.startsWith(base)) img.src = `${base}${base.includes('?') ? '&' : '?'}retry=${Date.now()}`; }, 10000);
+}, true);
+
+function baseSrc(img) { return (img.getAttribute('src') || '').replace(/[?&]retry=\d+$/, ''); }

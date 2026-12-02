@@ -55,8 +55,19 @@ function readJson(file, fallback) {
 function writeJsonAtomic(file, data) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(data, null, 2));
-  fs.renameSync(tmp, file);
+  const json = JSON.stringify(data, null, 2);
+  fs.writeFileSync(tmp, json);
+  // On Windows the rename fails with EPERM while another process (a parallel hook, the app)
+  // has the target open. Retry briefly, then fall back to a direct write.
+  for (let i = 0; i < 8; i++) {
+    try { fs.renameSync(tmp, file); return; }
+    catch (e) {
+      if (e.code !== 'EPERM' && e.code !== 'EBUSY' && e.code !== 'EACCES') { try { fs.unlinkSync(tmp); } catch {} throw e; }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 15);
+    }
+  }
+  try { fs.unlinkSync(tmp); } catch {}
+  fs.writeFileSync(file, json);
 }
 function deepMerge(base, over) {
   const out = { ...base };
@@ -503,7 +514,14 @@ function scanTranscripts(maxAgeMs) {
 
 function listSessions(cfg) {
   let files = [];
-  try { files = fs.readdirSync(STATE_DIR).filter(f => f.endsWith('.json')); } catch {}
+  try {
+    const all = fs.readdirSync(STATE_DIR);
+    files = all.filter(f => f.endsWith('.json'));
+    for (const f of all) if (f.endsWith('.tmp')) { // leftovers of interrupted writes
+      const full = path.join(STATE_DIR, f);
+      try { if (Date.now() - fs.statSync(full).mtimeMs > 60e3) fs.unlinkSync(full); } catch {}
+    }
+  } catch {}
   const now = Date.now();
   const maxAge = cfg.idleTimeoutMinutes * 60e3;
   const fromHooks = new Map();
